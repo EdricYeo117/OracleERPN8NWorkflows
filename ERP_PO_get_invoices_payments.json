@@ -1,0 +1,322 @@
+{
+  "name": "ERP_PO_get_invoices_payments",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"po_id\": 1\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -432,
+        32
+      ],
+      "id": "5b5e92c8-3898-47b9-8b31-0e5eaf44ea2b",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -448,
+        304
+      ],
+      "id": "58bb9216-c686-41d8-816a-4bff6e2229c6",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n    \"po_id\" : 1\n  }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        320
+      ],
+      "id": "86967027-bd37-4af3-9b3c-ec9df28df756",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bc81fc36-8f3e-4d00-bfa6-4ffdd999357f",
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -208,
+        32
+      ],
+      "id": "9241ffa2-1964-415c-8b2c-3f642bbb4f9d",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  i.invoice_id,\n  i.invoice_number,\n  i.vendor_id,\n  i.po_id,\n  i.invoice_date,\n  i.due_date,\n  i.currency_code,\n  i.total_amount,\n  i.status,\n  i.created_by,\n  i.created_at\nFROM erp_invoices i\nWHERE i.po_id = :po_id\nORDER BY i.invoice_date DESC;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        16,
+        -64
+      ],
+      "id": "06e011b8-f601-4f3a-8e0f-e5f5c27a21b1",
+      "name": "Retrieve Invoices for PO",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Invoices for PO')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Invoices for PO not found' } }\n  ];\n}\n\n// Take first row as header\nconst invoices_for_po = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      invoices_for_po,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        -64
+      ],
+      "id": "ea7dd02d-7153-4dca-9cf5-3f4f634c9f6b",
+      "name": "Cleaning Output from Retrieve Invoices for PO"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Payment for Invoices')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Payment for Invoices not found' } }\n  ];\n}\n\n// Take first row as header\nconst invoices_payment = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      invoices_payment,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        128
+      ],
+      "id": "5b040370-9ddb-4229-a485-a7fb430058fe",
+      "name": "Cleaning Output from Retrieve Payment for Invoices"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  p.payment_id,\n  p.payment_number,\n  p.vendor_id,\n  p.invoice_id,\n  i.invoice_number,\n  p.payment_date,\n  p.amount,\n  p.currency_code,\n  p.payment_method,\n  p.status,\n  p.created_by,\n  p.created_at\nFROM erp_payments p\nLEFT JOIN erp_invoices i\n  ON p.invoice_id = i.invoice_id\nWHERE i.po_id = :po_id\nORDER BY p.payment_date DESC;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        16,
+        128
+      ],
+      "id": "9d85d262-cc9c-46b3-b70f-87c6a24eaa4c",
+      "name": "Retrieve Payment for Invoices",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        464,
+        32
+      ],
+      "id": "1ed7e5ba-31be-4ed5-834d-0661946946c9",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst invoice = items.find(i => i.json.invoices_for_po)?.json.invoices_for_po ?? {};\nconst payment = items.find(i => i.json.invoices_payment)?.json.invoices_payment ?? {};\n\nconst cleaned = {\n  error: items.some(i => i.json.error),\n  invoice,\n  payment,\n};\n\nreturn [\n  {\n    json: cleaned,\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        32
+      ],
+      "id": "74866e15-f06b-4326-a9f1-ad026050758c",
+      "name": "Cleaning Output"
+    }
+  ],
+  "pinData": {
+    "Merge": [
+      {
+        "json": {
+          "error": false,
+          "invoices_for_po": {
+            "INVOICE_ID": 1,
+            "INVOICE_NUMBER": "SINGTEL-INV-2025-0301",
+            "VENDOR_ID": 1,
+            "PO_ID": 1,
+            "INVOICE_DATE": "2025-03-19T16:00:00.000Z",
+            "DUE_DATE": "2025-04-19T16:00:00.000Z",
+            "CURRENCY_CODE": "SGD",
+            "TOTAL_AMOUNT": 80000,
+            "STATUS": "PENDING_APPROVAL",
+            "CREATED_BY": 2,
+            "CREATED_AT": "2025-10-25T10:46:26.861Z"
+          }
+        }
+      },
+      {
+        "json": {
+          "error": false,
+          "invoices_payment": {
+            "PAYMENT_ID": 1,
+            "PAYMENT_NUMBER": "PAY-2025-0001",
+            "VENDOR_ID": 1,
+            "INVOICE_ID": 1,
+            "INVOICE_NUMBER": "SINGTEL-INV-2025-0301",
+            "PAYMENT_DATE": "2025-04-09T16:00:00.000Z",
+            "AMOUNT": 40000,
+            "CURRENCY_CODE": "SGD",
+            "PAYMENT_METHOD": "BANK_TRANSFER",
+            "STATUS": "PARTIALLY_APPLIED",
+            "CREATED_BY": 3,
+            "CREATED_AT": "2025-11-09T10:46:26.901Z"
+          }
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Invoices for PO",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Payment for Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Invoices for PO": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output from Retrieve Invoices for PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Payment for Invoices": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output from Retrieve Payment for Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output from Retrieve Invoices for PO": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output from Retrieve Payment for Invoices": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "6e31d53c-88c2-4d7c-8e22-b53f10f296e9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "irTXiw1NFHIcvwef",
+  "tags": []
+}

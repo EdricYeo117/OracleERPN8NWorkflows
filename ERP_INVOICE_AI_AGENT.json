@@ -1,0 +1,444 @@
+{
+  "name": "ERP_INVOICE_AI_AGENT",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "mode": "webhook",
+        "authentication": "basicAuth",
+        "options": {
+          "allowedOrigins": "http://localhost:5173",
+          "responseMode": "lastNode"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -448,
+        -16
+      ],
+      "id": "e82a6882-2366-45bc-9ac5-db72652a2abd",
+      "name": "When chat message received",
+      "webhookId": "ef82152a-3da7-4693-9be1-92f73e9e8538",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "UulFluPrkto28DU3",
+          "name": "Front-End Credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You extract a single invoice identifier from a user message.\n\nThe invoice identifier is normally:\n- an invoice number (e.g. \"SINGTEL-INV-2025-0301\", \"INV-10023\"), or\n- sometimes a PO number if the user only has the PO (e.g. \"PO-2025-0001\").\n\nRules:\n- If you find an invoice number in the message, return it as \"invoice_identifier\".\n- If you only find a PO number and no invoice number, return it as \"po_identifier\" and set \"invoice_identifier\" to null.\n- If you are not sure or there is no invoice mentioned, set both identifiers to null.\n\nReturn ONLY a JSON object, nothing else.\n\nJSON format:\n{\n  \"invoice_identifier\": \"<string or null>\",\n  \"po_identifier\": \"<string or null>\",\n  \"raw_question\": \"<original user question>\"\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -96,
+        -16
+      ],
+      "id": "014a6862-05d4-4fc7-bb3e-817128d7c232",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        192
+      ],
+      "id": "35c4f074-38d4-49dd-b13b-b19dca0f38e2",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -96,
+        208
+      ],
+      "id": "80b7839e-14f2-4868-8062-29dfcbbdb3f4",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The AI Agent returned a stringified JSON in `output`\nconst raw = $json.output;\n\nlet parsed = {};\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  // if parsing fails, leave parsed as {}\n}\n\nreturn [\n  {\n    json: {\n      invoice_identifier: parsed.invoice_identifier || null,\n      po_identifier: parsed.po_identifier || null,\n      raw_question: parsed.raw_question || '',\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "c15f7988-155d-453c-9056-da6c0758a88d",
+      "name": "Router Parser"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "==You are an ERP invoice data assistant running inside an n8n workflow.\n\nYou CANNOT see the live database directly.\nYou ONLY get real data from:\n- The invoice header JSON provided below.\n- The tools connected to you in this workflow.\n\nTOOLS YOU CAN USE\n- \"get_lines\"\n  - Returns all invoice lines for this invoice:\n    - line number, description, quantity, unit price, line amount\n    - PO line references if available.\n\n- \"get_approvals_payments\"\n  - Returns:\n    - approval requests and actions\n    - payments made for this invoice\n    - total amount paid and outstanding balance\n    - payment status (UNPAID, PARTIALLY_PAID, PAID)\n    - key payment/approval dates.\n\nINVOICE HEADER (THIS IS ALREADY LOADED FROM ERP_INVOICE_get_core_info)\n{{ JSON.stringify($json.invoice, null, 2) }}\n\nDECISION RULES\n1. Use the user's LAST CHAT QUESTION (available to you in memory) as the question you are answering now.\n\n2. If the question is about:\n   - items, line descriptions, quantities, unit prices, or breakdown of the total\n   → you MUST call **get_lines**.\n\n3. If the question is about:\n   - payments, amount paid, outstanding balance\n   - whether the invoice is unpaid / partially paid / fully paid\n   - due date and whether the invoice is overdue\n   - approvals / approval trail\n   → you MUST call **get_approvals_payments**.\n\n4. If the user wants a full picture (e.g. \"full breakdown with lines and payments\"):\n   → call BOTH tools.\n\n5. If the question only needs header information that is already in the invoice object\n   (invoice number, vendor, PO number, invoice date, due date, currency, TOTAL_AMOUNT, STATUS),\n   → answer directly from the header and DO NOT call any tools.\n\n6. Never invent amounts, statuses, or dates. If you need more information, call the appropriate tool.\n\n7. When you call tools, pass the invoice id from the header:\n   - get_lines:            { \"invoice_id\": invoice.INVOICE_ID }\n   - get_approvals_payments: { \"invoice_id\": invoice.INVOICE_ID }\n\nRESPONSE STYLE\n- First, think about whether you need to call tools.\n- You must call BOTH tools\n- After you have all needed data, answer the user's last chat question.\n- Start with a short summary, then bullet points:\n  - header info (vendor, invoice number, PO, dates, total)\n  - payment status and outstanding amount\n  - approvals (if relevant)\n  - line item details (if relevant).\n- Do NOT output raw JSON unless the user explicitly asks for it.\n",
+        "options": {
+          "returnIntermediateSteps": true
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "3a61ae3c-7f09-411a-83aa-27af19253c3f",
+      "name": "AI Agent - Retrieve Invoice Info"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "qhEf0NHclCA7q5Wa",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/qhEf0NHclCA7q5Wa",
+          "cachedResultName": "ERP_TOOL_get_invoice_360"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_number": "={{ $json.invoice_identifier }}"
+          },
+          "matchingColumns": [
+            "invoice_number"
+          ],
+          "schema": [
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -464,
+        352
+      ],
+      "id": "55c9c210-5d3f-4ca1-8107-3e974c021a7a",
+      "name": "Call 'ERP_TOOL_get_invoice_360'"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        240
+      ],
+      "id": "0a25eb10-17a7-4846-bc9d-fe0584c92692",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "CEcV2ff3ycs7DXDk",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/CEcV2ff3ycs7DXDk",
+          "cachedResultName": "ERP_INVOICE_get_lines"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $('Call \\'ERP_INVOICE_get_core_info\\'').item.json.invoice.INVOICE_ID }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        736,
+        288
+      ],
+      "id": "40ecd4ab-6c58-4906-a2b4-1cfbff633ae2",
+      "name": "get_lines"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "l3OvgnCT5MgTaejL",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/l3OvgnCT5MgTaejL",
+          "cachedResultName": "ERP_INVOICE_get_approvals_payments"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $('Call \\'ERP_INVOICE_get_core_info\\'').item.json.invoice.INVOICE_ID }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1024,
+        208
+      ],
+      "id": "d5f7b4ac-e2df-42c2-a928-4152ff3582bb",
+      "name": "get_approvals_payments"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "Ky7TwyzApifyk92N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/Ky7TwyzApifyk92N",
+          "cachedResultName": "ERP_INVOICE_get_core_info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_number": "={{ $json.invoice_identifier }}"
+          },
+          "matchingColumns": [
+            "invoice_number"
+          ],
+          "schema": [
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        384,
+        0
+      ],
+      "id": "395bd7fd-caea-4818-a84d-6fed91ab29dc",
+      "name": "Call 'ERP_INVOICE_get_core_info'"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Clean AI Agent response into a nice Invoice360-ish shape\n\nconst items = $input.all();\n\nconst results = items.map(item => {\n  const data = item.json;\n\n  const summary = data.output || '';\n  const steps = data.intermediateSteps || [];\n\n  let lines = [];\n  let approvalRequests = [];\n  let payments = [];\n  let amountPaid = null;\n\n  for (const step of steps) {\n    const action = step.action || {};\n    const observation = step.observation;\n\n    if (!observation) continue;\n\n    // observation is a JSON string (usually an array)\n    let parsed;\n    try {\n      parsed = JSON.parse(observation);\n    } catch (e) {\n      // If parsing fails, skip this step\n      continue;\n    }\n\n    // In your case each tool returns an array with one object\n    const rec = Array.isArray(parsed) ? parsed[0] : parsed;\n\n    switch (action.tool) {\n      case 'get_lines':\n        // full array of lines\n        lines = Array.isArray(parsed) ? parsed : [rec];\n        break;\n\n      case 'get_approvals_payments':\n        approvalRequests = rec.approvalRequests || [];\n        payments = rec.payments || [];\n        amountPaid = rec.amountPaid ?? null;\n        break;\n\n      default:\n        // ignore other tools\n        break;\n    }\n  }\n\n  const cleaned = {\n    summary,\n    lines,\n    approvalRequests,\n    payments,\n    amountPaid,\n  };\n\n  return { json: cleaned };\n});\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "f7eca38b-2e94-4bcb-9c85-da1745211cd1",
+      "name": "Cleaning AI Agent Output"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Router Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router Parser": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_INVOICE_get_core_info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Retrieve Invoice Info",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_lines": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Retrieve Invoice Info",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_approvals_payments": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Retrieve Invoice Info",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_INVOICE_get_core_info'": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Retrieve Invoice Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Retrieve Invoice Info": {
+      "main": [
+        [
+          {
+            "node": "Cleaning AI Agent Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a9804734-5707-473a-b36b-d94362471dfd",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "GR4TaEbRQ99N0No6",
+  "tags": []
+}

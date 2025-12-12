@@ -1,0 +1,311 @@
+{
+  "name": "ERP_PO_get_receipts",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"po_id\": 123\n}"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "c6ab43fb-6a59-4151-8f0c-32d178393c60",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        32,
+        224
+      ],
+      "id": "e41f3cfa-78de-40fb-8684-222766d214c3",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  gr.receipt_id,\n  gr.po_line_id,\n  gr.facility_id,\n  gr.receipt_date,\n  gr.received_qty,\n  gr.status,\n  gr.created_by,\n  gr.created_at\nFROM erp_goods_receipts gr\nJOIN erp_purchase_order_lines pol\n  ON pol.po_line_id = gr.po_line_id\nWHERE pol.po_id = :po_id\nORDER BY gr.receipt_date, gr.receipt_id;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        464,
+        -96
+      ],
+      "id": "ae61de15-83ad-47e4-bf1d-6d6b6d8ad10e",
+      "name": "Retrieve Detail Receipts",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  pol.po_line_id,\n  SUM(gr.received_qty) AS total_received_qty\nFROM erp_purchase_order_lines pol\nLEFT JOIN erp_goods_receipts gr\n  ON gr.po_line_id = pol.po_line_id\nWHERE pol.po_id = :po_id\nGROUP BY pol.po_line_id;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        464,
+        160
+      ],
+      "id": "263b50c8-919c-45c9-9de8-b53ce7119841",
+      "name": "Retrieval Aggregated Received Per Line",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        928,
+        48
+      ],
+      "id": "8d613fac-6fcf-4054-9c28-b663dab17df3",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();          // or whatever your input variable is\n\nconst detail = items.find(i => i.json.detail_receipts)?.json.detail_receipts ?? {};\nconst agg    = items.find(i => i.json.aggregated_received)?.json.aggregated_received ?? {};\n\nconst cleaned = {\n  error: items.some(i => i.json.error),\n  ...detail,\n  ...agg,\n};\n\nreturn [\n  {\n    json: cleaned,\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        64
+      ],
+      "id": "020c8c0b-f377-4542-a425-e3d87776385f",
+      "name": "Cleaning Merged JSON Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieval Aggregated Received Per Line')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Aggregated Received Per Line not found' } }\n  ];\n}\n\n// Take first row as header\nconst aggregated_received = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      aggregated_received ,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        160
+      ],
+      "id": "9c395f27-942c-469b-9e17-b7353c592c13",
+      "name": "Cleaning Output from Aggregated Received"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Detail Receipts')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Detail Receipts not found' } }\n  ];\n}\n\n// Take first row as header\nconst detail_receipts = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      detail_receipts,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "f1ebf860-bf92-4773-bbee-dfa1dbd33ae8",
+      "name": "Cleaning Output from Detail Receipts"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"po_number\": 1\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        224
+      ],
+      "id": "dfdceb3b-3d84-4d77-8ef3-07fdedbc6444",
+      "name": "Test Code"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1849e15-ac54-425f-a7ed-a29aea5cfb2d",
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        0
+      ],
+      "id": "36b7cdc0-b3b0-403d-b30f-321dff8cf459",
+      "name": "Edit Fields"
+    }
+  ],
+  "pinData": {
+    "Merge": [
+      {
+        "json": {
+          "error": false,
+          "detail_receipts": {
+            "RECEIPT_ID": 1,
+            "PO_LINE_ID": 1,
+            "FACILITY_ID": 1,
+            "RECEIPT_DATE": "2025-03-14T16:00:00.000Z",
+            "RECEIVED_QTY": 500000,
+            "STATUS": "PARTIALLY_RECEIVED",
+            "CREATED_BY": 2,
+            "CREATED_AT": "2025-10-15T10:46:26.837Z"
+          }
+        }
+      },
+      {
+        "json": {
+          "error": false,
+          "aggregated_received": {
+            "PO_LINE_ID": 1,
+            "TOTAL_RECEIVED_QTY": 500000
+          }
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Detail Receipts": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output from Detail Receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieval Aggregated Received Per Line": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output from Aggregated Received",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Merged JSON Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output from Aggregated Received": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Cleaning Output from Detail Receipts": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Code": {
+      "main": [
+        []
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Detail Receipts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieval Aggregated Received Per Line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "69fc7bba-a308-422e-8189-cd0983321562",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "DPJNjUakPVJrdGs1",
+  "tags": []
+}

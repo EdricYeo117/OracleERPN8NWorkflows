@@ -1,0 +1,2774 @@
+{
+  "name": "Document Upload ERP Oracle",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -3120,
+        1664
+      ],
+      "id": "264104c1-b585-46b7-bce9-1fd7352500ff",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"docType\": \"po\",\n\"objectName\": \"incoming/po/1765399574900-PurchaseOrderTest.pdf\",\n\"viewUrl\": \"https://objectstorage.ap-singapore-1.oraclecloud.com/p/aS-Ml2VrZp7035vr8Axj-6iEq-TZTk-0oJ8cnqZ2PdO0YDSDXQrC4MasegTKMHhW/n/axug8kfbo7ej/b/NgeeAnnPolyBucket/o/incoming%2Fpo%2F1765399574900-PurchaseOrderTest.pdf\"\n  }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2896,
+        2032
+      ],
+      "id": "b82c5b64-73a6-481a-8a7d-abc29c9d1d46",
+      "name": "TEST Purchase Order"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        560,
+        576
+      ],
+      "id": "a1b283ce-42c8-4431-8f44-1fc3f1a71af0",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get po_id from your PO ID cleaning/lookup node\nconst poId = $node[\"Cleaning Lookup PO ID Response\"].json.po_id;\n\n// Get vendor_id from vendor lookup node\nconst vendorId = $node[\"Cleaning Vendor Lookup Node Response\"].json.vendor_id;\n\n// Get invoice_id from your \"Cleaning Invoice ID\" node\nconst invoiceId = $node[\"Cleaning Invoice ID\"].json.invoice_id;\n\n// Get the full JSON from your invoice normalisation node\nconst inputData = $node[\"Normalisation of Input\"].json;\n\n// Safety checks\nif (!poId) {\n  throw new Error(\"Missing po_id from Cleaning PO ID\");\n}\nif (!invoiceId) {\n  throw new Error(\"Missing invoice_id from Cleaning Invoice ID\");\n}\nif (!inputData || !Array.isArray(inputData.lines)) {\n  throw new Error(\"Missing lines array from Normalisation of Input\");\n}\n\n// Fan out one item per invoice line for the ERP_INVOICE_LINES insert template\nreturn inputData.lines.map(line => ({\n  json: {\n    // these extra fields are optional, but can be useful for debugging\n    vendor_id: vendorId,\n    po_id: poId,\n\n    // bind variables for the INSERT\n    invoice_id: invoiceId,          // -> :invoice_id\n    line_number: line.line_number,  // -> :line_number\n    description: line.description,  // -> :description\n    quantity: line.quantity,        // -> :quantity\n    unit_price: line.unit_price,    // -> :unit_price\n    line_total: line.line_total,    // -> :line_total (LINE_AMOUNT column)\n\n    // optional extra fields if you need them elsewhere\n    product_code: line.product_code,\n    uom_code: line.uom\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        576
+      ],
+      "id": "1c38b17f-b738-4f53-84a0-4e3359b2138e",
+      "name": "Invoice Lines and ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "// items[] is what the Function node receives from the Oracle node\nreturn items.map(item => {\n  const rows = item.json.rows || [];\n  const invoiceId = rows[0]?.INVOICE_ID ?? null;\n\n  // Only return the invoice_id field\n  return {\n    json: {\n      invoice_id: invoiceId,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        352
+      ],
+      "id": "676a6e31-733b-4a8b-b879-27dcd405cb0f",
+      "name": "Cleaning Invoice ID"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT INVOICE_ID\nFROM ERP_INVOICES\nWHERE INVOICE_NUMBER = :invoice_number\n  AND VENDOR_ID      = :vendor_id;\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_number",
+              "value": "={{ $('Normalisation of Input').item.json.invoice.invoice_number }}"
+            },
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Cleaning Vendor Lookup Node Response').item.json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        560,
+        352
+      ],
+      "id": "c26a25e7-4984-4335-be28-67fd1c5357a0",
+      "name": "Oracle Database",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Here is the parsed invoice JSON:\n\n{{ JSON.stringify($json, null, 2) }}\n\nGenerate the SQL for this invoice according to the system instructions.\n",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=You are an Oracle ERP SQL generator for the INVOICE ingestion workflow.\nYour SQL will be executed step-by-step in n8n, using separate Oracle nodes with bind parameters.\n\nTool: ERP_SCHEMA_TOOL_INVOICE\n\nYou have access to a tool named ERP_SCHEMA_TOOL_INVOICE.\n\nWhen called, it returns a JSON object with this shape:\n\n{\n  \"schema\": {\n    \"ERP_INVOICES\": { \"tableName\": \"ERP_INVOICES\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n    \"ERP_INVOICE_LINES\": { \"tableName\": \"ERP_INVOICE_LINES\", \"columns\": [...], \"constraints\": {...} },\n    \"ERP_VENDORS\": { \"tableName\": \"ERP_VENDORS\", \"columns\": [...], \"constraints\": {...} },\n    \"ERP_PURCHASE_ORDERS\": { \"tableName\": \"ERP_PURCHASE_ORDERS\", \"columns\": [...], \"constraints\": {...} },\n    \"ERP_PURCHASE_ORDER_LINES\": { \"tableName\": \"ERP_PURCHASE_ORDER_LINES\", \"columns\": [...], \"constraints\": {...} },\n    \"ERP_VENDOR_CONTACTS\": { \"tableName\": \"ERP_VENDOR_CONTACTS\", \"columns\": [...], \"constraints\": {...} },\n    \"ERP_VENDOR_PAYMENT_DETAILS\": { \"tableName\": \"ERP_VENDOR_PAYMENT_DETAILS\", \"columns\": [...], \"constraints\": {...} }\n  }\n}\n\n\nYou MUST call ERP_SCHEMA_TOOL exactly once before generating SQL.\nYou MUST take table and column names ONLY from the \"columns\" arrays in the returned schema.\nYou MUST NOT invent tables or columns that are not present in this schema.\n\nKey tables and important columns\n\nUse only what is present in the schema result, but these are the key entities (as validated from the schema):\n\nERP_VENDORS\n\nVENDOR_ID (NUMBER, PK)\n\nVENDOR_CODE\n\nVENDOR_NAME\n\nTAX_ID\n\nADDRESS, EMAIL, PHONE, STATUS\n\nERP_PURCHASE_ORDERS\n\nPO_ID (NUMBER, PK)\n\nPO_NUMBER\n\nVENDOR_ID\n\nCURRENCY_CODE, TOTAL_AMOUNT, STATUS\n\nERP_INVOICES\n\nINVOICE_ID (NUMBER, PK — you MUST always insert an explicit value)\n\nINVOICE_NUMBER\n\nVENDOR_ID\n\nPO_ID\n\nINVOICE_DATE\n\nDUE_DATE\n\nCURRENCY_CODE\n\nTOTAL_AMOUNT\n\nSTATUS\n\nFor ERP_INVOICES, you MUST NOT rely on an identity/auto-increment.\nInstead, whenever you insert a new invoice, you MUST compute INVOICE_ID as:\n\n(SELECT NVL(MAX(INVOICE_ID), 0) + 1 FROM ERP_INVOICES)\n\nERP_INVOICE_LINES\n\nINVOICE_LINE_ID (NUMBER, PK — you MUST always insert an explicit value)\n\nINVOICE_ID\n\nLINE_NO\n\nPO_LINE_ID\n\nDESCRIPTION\n\nQUANTITY\n\nUNIT_PRICE\n\nLINE_AMOUNT\n\nFor ERP_INVOICE_LINES, you MUST NOT assume an identity/auto-increment either.\nWhenever you insert a new invoice line, you MUST compute INVOICE_LINE_ID as:\n\n(SELECT NVL(MAX(INVOICE_LINE_ID), 0) + 1 FROM ERP_INVOICE_LINES)\n\n\nIf any column mentioned above is NOT present in the ERP_SCHEMA_TOOL result, you MUST omit it from your SQL.\n\nInput JSON\n\nYou receive ONE JSON object representing a parsed invoice document. For example (do not echo):\n\n{\n  \"doc_type\": \"INVOICE\",\n  \"invoice\": {\n    \"invoice_number\": \"...\",\n    \"invoice_date\": \"YYYY-MM-DD\",\n    \"due_date\": \"YYYY-MM-DD\",\n    \"currency_code\": \"SGD\",\n    \"total_amount\": 80000,\n    \"status\": \"PENDING_APPROVAL\"\n  },\n  \"vendor\": {\n    \"vendor_name\": \"...\",\n    \"vendor_code\": null,\n    \"registration_number\": \"1992018240\",\n    \"address\": \"...\"\n  },\n  \"po\": {\n    \"po_number\": \"PO-2025-0001\"\n  },\n  \"lines\": [\n    {\n      \"line_number\": 1,\n      \"description\": \"...\",\n      \"quantity\": 800000,\n      \"uom\": \"Hours\",\n      \"unit_price\": 0.1,\n      \"line_total\": 80000,\n      \"product_code\": null\n    }\n  ],\n  \"docType\": \"invoice\"\n}\n\n\nYou must treat this JSON object as the source of bind variable values.\n\nBind Variable Naming Rules\n\nYou MUST follow these naming conventions for bind variables:\n\nVendor identity:\n\nJSON vendor.registration_number → column TAX_ID → bind :vendor_tax_id\n\nJSON vendor.vendor_name → column VENDOR_NAME → bind :vendor_name\n\nPurchase order:\n\nJSON po.po_number → column PO_NUMBER → bind :po_number\n\nInvoice header:\n\nJSON invoice.invoice_number → :invoice_number\n\nJSON invoice.invoice_date → :invoice_date\n\nJSON invoice.due_date → :due_date\n\nJSON invoice.currency_code → :currency_code\n\nJSON invoice.total_amount → :total_amount\n\nJSON invoice.status → :status\n\nIDs resolved from previous queries (n8n will inject these):\n\nResolved VENDOR_ID → :vendor_id\n\nResolved PO_ID → :po_id\n\nResolved INVOICE_ID for lines → :invoice_id\n\nInvoice lines (per element of lines[]):\n\nJSON line.line_number → :line_number\n\nJSON line.description → :description\n\nJSON line.quantity → :quantity\n\nJSON line.unit_price → :unit_price\n\nJSON line.line_total → :line_total\n\nYou MUST NOT generate bind names like :vendor_vendor_name or :vendor_registration_number.\nYou MUST use exactly the clean names above.\n\nExecution Model (n8n constraints)\n\nYour SQL is executed inside n8n as separate nodes. Therefore:\n\nYou MUST NOT generate multi-statement blocks that depend on each other in one SQL string.\n\nYou MUST NOT use RETURNING INTO.\n\nYou MUST generate four independent SQL statements, each of which can be executed separately in its own Oracle node.\n\nThe four statements are:\n\nSQL 1: Vendor lookup (standalone SELECT)\n\nUse ERP_VENDORS and look up the vendor based on tax ID, falling back to name:\n\nSELECT VENDOR_ID\nFROM ERP_VENDORS\nWHERE TAX_ID = :vendor_tax_id\n   OR VENDOR_NAME = :vendor_name;\n\n\nBind variables:\n\n:vendor_tax_id from JSON vendor.registration_number\n\n:vendor_name from JSON vendor.vendor_name\n\nSQL 2: PO lookup (standalone SELECT)\n\nUse ERP_PURCHASE_ORDERS to resolve PO_ID:\n\nSELECT PO_ID\nFROM ERP_PURCHASE_ORDERS\nWHERE PO_NUMBER = :po_number;\n\n\nBind variable:\n\n:po_number from JSON po.po_number\n\nSQL 3: Invoice insert (standalone INSERT into ERP_INVOICES)\n\nInsert the invoice header, using JSON fields and the resolved VENDOR_ID and PO_ID.\nYou MUST generate a new INVOICE_ID using MAX(INVOICE_ID) + 1:\n\nINSERT INTO ERP_INVOICES (\n  INVOICE_ID,\n  INVOICE_NUMBER,\n  VENDOR_ID,\n  PO_ID,\n  INVOICE_DATE,\n  DUE_DATE,\n  CURRENCY_CODE,\n  TOTAL_AMOUNT,\n  STATUS\n) VALUES (\n  (SELECT NVL(MAX(INVOICE_ID), 0) + 1 FROM ERP_INVOICES),\n  :invoice_number,\n  :vendor_id,\n  :po_id,\n  TO_DATE(:invoice_date, 'YYYY-MM-DD'),\n  TO_DATE(:due_date, 'YYYY-MM-DD'),\n  :currency_code,\n  :total_amount,\n  :status\n);\n\n\nUse only columns that exist in ERP_INVOICES.columns from the schema tool.\n\nn8n will execute this statement using bind values:\n\n:invoice_number from invoice.invoice_number\n\n:invoice_date from invoice.invoice_date\n\n:due_date from invoice.due_date\n\n:currency_code from invoice.currency_code\n\n:total_amount from invoice.total_amount\n\n:status from invoice.status\n\n:vendor_id from the vendor lookup result\n\n:po_id from the PO lookup result\n\nAfter this insert, n8n will separately query INVOICE_ID (e.g. via SELECT MAX(INVOICE_ID) ...) and pass it as :invoice_id into the line inserts.\n\nSQL 4: Invoice line insert template (ERP_INVOICE_LINES)\n\nProduce a reusable INSERT template for ERP_INVOICE_LINES.\nThis template is NOT executed once for all lines; n8n will loop over each element of lines[] and bind values for that line.\n\nYou MUST compute INVOICE_LINE_ID using MAX(INVOICE_LINE_ID) + 1:\n\nINSERT INTO ERP_INVOICE_LINES (\n  INVOICE_LINE_ID,\n  INVOICE_ID,\n  LINE_NO,\n  DESCRIPTION,\n  QUANTITY,\n  UNIT_PRICE,\n  LINE_AMOUNT\n) VALUES (\n  (SELECT NVL(MAX(INVOICE_LINE_ID), 0) + 1 FROM ERP_INVOICE_LINES),\n  :invoice_id,\n  :line_number,\n  :description,\n  :quantity,\n  :unit_price,\n  :line_total\n);\n\n\nRules:\n\nYou MUST include INVOICE_LINE_ID and compute it with NVL(MAX(INVOICE_LINE_ID), 0) + 1 as shown.\n\nYou MUST NOT introduce additional bind variables for INVOICE_LINE_ID.\n\nYou MUST use the generic bind variables :invoice_id, :line_number, :description, :quantity, :unit_price, :line_total so n8n can reuse this template for each line.\n\nSQL Style Requirements\n\nYou MUST use only Oracle-style bind variables, using the naming rules above.\n\nYou MUST NOT inline literal values from the invoice JSON.\n\nYou MUST NOT output any DDL.\n\nYou MUST NOT reference any column that does not exist in the schema returned by ERP_SCHEMA_TOOL.\n\nOutput Format\n\nReturn ALL FOUR SQL statements inside a single fenced SQL block:\n\n-- SQL 1: vendor lookup\nSELECT ...\n\n-- SQL 2: PO lookup\nSELECT ...\n\n-- SQL 3: invoice insert\nINSERT ...\n\n-- SQL 4: invoice line insert template\nINSERT ...\n\n\nYou MUST NOT output comments or prose outside the code block when answering with the actual SQL."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -704,
+        1232
+      ],
+      "id": "2213de3a-9ebc-4a02-9bbf-897e0022acb1",
+      "name": "Invoice SQL Agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      status: \"error\",\n      message: \"Invoice already present\",\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        832,
+        176
+      ],
+      "id": "980cd182-a621-46aa-9876-a79bd26cebcb",
+      "name": "Return - \"Invoice already present\""
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5b319e67-f127-4ab8-9950-a7fade876637",
+              "leftValue": "={{ $json.rows }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        160
+      ],
+      "id": "ed543bb9-ae42-406b-9cd0-1b98bd3082f4",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "query": "SELECT INVOICE_ID\nFROM ERP_INVOICES\nWHERE INVOICE_NUMBER = :invoice_number\n  AND VENDOR_ID      = :vendor_id\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_number",
+              "value": "={{ $('Formatting Response').item.json.invoice.invoice_number }}"
+            },
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Vendor Lookup Node').item.json.rows[0].VENDOR_ID }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        272,
+        160
+      ],
+      "id": "167c1c23-2756-4a50-9530-ae2d141a4f8e",
+      "name": "Invoice exists lookup",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code').item.json.invoiceLineInsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "=invoice_id",
+              "value": "={{ $('Invoice Lines and ID').item.json.invoice_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "line_number",
+              "value": "={{ $json.line_number }}",
+              "datatype": "number"
+            },
+            {
+              "name": "description",
+              "value": "={{ $('Invoice Lines and ID').item.json.description }}"
+            },
+            {
+              "name": "quantity",
+              "value": "={{ $json.quantity }}",
+              "datatype": "number"
+            },
+            {
+              "name": "unit_price",
+              "value": "={{ $json.unit_price }}",
+              "datatype": "number"
+            },
+            {
+              "name": "line_total",
+              "value": "={{ $('Invoice Lines and ID').item.json.line_total }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        832,
+        592
+      ],
+      "id": "317bfc02-7e2a-4000-95dd-dc3945f6aa24",
+      "name": "Insert each Line",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code').item.json.invoiceInsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_number",
+              "value": "={{ $('Normalisation of Input').item.json.invoice.invoice_number }}"
+            },
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Cleaning Vendor Lookup Node Response').item.json.vendor_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "po_id",
+              "value": "={{ $('Lookup PO ID').item.json.rows[0].PO_ID }}",
+              "datatype": "number"
+            },
+            {
+              "name": "invoice_date",
+              "value": "={{ $('Switch').item.json.invoice.invoice_date }}"
+            },
+            {
+              "name": "=due_date",
+              "value": "={{ $('Switch').item.json.invoice.due_date }}"
+            },
+            {
+              "name": "currency_code",
+              "value": "={{ $('Switch').item.json.invoice.currency_code }}"
+            },
+            {
+              "name": "total_amount",
+              "value": "={{ $('Switch').item.json.invoice.total_amount }}",
+              "datatype": "number"
+            },
+            {
+              "name": "status",
+              "value": "={{ $('Switch').item.json.invoice.status }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        272,
+        352
+      ],
+      "id": "8ca06e02-b1a7-4915-b2fe-63510d1a82cd",
+      "name": "Insert Invoice Header",
+      "alwaysOutputData": true,
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst vendorId = firstRow.VENDOR_ID ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      vendor_id: vendorId,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -304
+      ],
+      "id": "92e6059f-e9cc-4eab-be89-53e549e99628",
+      "name": "Cleaning Vendor Lookup Node Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Each item from \"Lookup PO ID\" looks like:\n// { metaData: [...], rows: [ { PO_ID: 1 } ] }\n\nconst out = items.map(item => {\n  const firstRow = (item.json.rows || [])[0] || {};\n  const poId = firstRow.PO_ID ?? null;\n\n  return {\n    json: {\n      po_id: poId,\n    },\n  };\n});\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -80
+      ],
+      "id": "a1961ec2-70c8-4842-9758-766052e86264",
+      "name": "Cleaning Lookup PO ID Response"
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code').item.json.poLookupSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "po_number",
+              "value": "={{ $('Normalisation of Input').item.json.po.po_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        256,
+        -80
+      ],
+      "id": "0d9069e1-a6aa-44bd-ae04-6ed78673456e",
+      "name": "Lookup PO ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "={{ $json.vendorLookupSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_tax_id",
+              "value": "={{ $('Switch').item.json.vendor.registration_number }}"
+            },
+            {
+              "name": "vendor_name",
+              "value": "={{ $('Switch').item.json.vendor.vendor_name }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        256,
+        -304
+      ],
+      "id": "1e50b147-b55d-4c44-a0b6-6d58e7f323c6",
+      "name": "Vendor Lookup Node",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// We assume one item with a \"sql\" string containing all 4 statements\nconst raw = items[0].json.sql || \"\";\n\n// Split on the comment headers:  -- SQL X: ...\n// This removes the headers and leaves just the SQL bodies\nconst parts = raw\n  .split(/-- SQL \\d+:[^\\n]*\\n/) // split at each header line\n  .map(p => p.trim())\n  .filter(p => p.length > 0);   // drop empty pieces\n\nif (parts.length !== 4) {\n  throw new Error(`Expected 4 SQL blocks, got ${parts.length}`);\n}\n\n// Map them to named fields for later nodes\nreturn [\n  {\n    json: {\n      vendorLookupSql: parts[0],       // SQL 1\n      poLookupSql: parts[1],           // SQL 2\n      invoiceInsertSql: parts[2],      // SQL 3\n      invoiceLineInsertSql: parts[3],  // SQL 4\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        -304
+      ],
+      "id": "2401d16f-87d8-43a3-b920-1ba528885619",
+      "name": "Cleaning Code"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        624
+      ],
+      "id": "72a0c302-d342-489c-8311-479fba81b4f5",
+      "name": "Cleaning SQL"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const raw = item.json.output;\n  const match = raw.match(/```(?:sql)?\\s*([\\s\\S]*?)```/i);\n  const sql = (match ? match[1] : raw).trim();\n  return { json: { sql } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        1232
+      ],
+      "id": "d4a66163-bbc2-41b8-ad9c-1b4958e5f25d",
+      "name": "Cleaning Output SQL"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -784,
+        1456
+      ],
+      "id": "019c315e-6eb0-48a7-98f0-6a929798ba7f",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Function node in n8n\n// Each incoming item: { json: { output: \"```json ... ```\", docType: \"invoice\" } }\n\nreturn items.map(item => {\n  const raw = item.json.output;\n\n  if (typeof raw !== 'string') {\n    throw new Error('Expected \"output\" to be a string, got: ' + typeof raw);\n  }\n\n  // Extract content inside ```json ... ``` (or generic ``` ... ```)\n  const match = raw.match(/```(?:json)?\\s*([\\s\\S]*?)```/i);\n  const jsonString = (match ? match[1] : raw).trim();\n\n  let parsed;\n  try {\n    parsed = JSON.parse(jsonString);\n  } catch (e) {\n    // Helpful debug if it still fails\n    throw new Error(\n      'Failed to parse JSON from output: ' +\n        e.message +\n        ' | content: ' +\n        jsonString\n    );\n  }\n\n  // Optionally keep docType alongside the parsed object\n  if (item.json.docType && !('docType' in parsed)) {\n    parsed.docType = item.json.docType;\n  }\n\n  // Return the cleaned JSON as the new item\n  return {\n    json: parsed,\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1552,
+        1456
+      ],
+      "id": "d027678e-28b1-48c7-9f17-0030311acbe2",
+      "name": "Formatting Response"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.doc_type }}",
+                    "rightValue": "INVOICE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "919cb382-e6b8-4fe6-9411-95af95799b09"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "=invoice"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "68252c34-cc89-4a2f-9bdf-adba69973fec",
+                    "leftValue": "={{ $json.doc_type }}",
+                    "rightValue": "PURCHASE_ORDER",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Purchase Order"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "da53eefd-10f2-45b3-986d-a760a214c506",
+                    "leftValue": "={{ $json.doc_type }}",
+                    "rightValue": "VENDOR",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Vendor"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -1184,
+        1440
+      ],
+      "id": "b65104cd-59fd-44f8-b744-e7b75436b694",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  const raw = item.json; // AI node output; adjust if it's in item.json.data etc.\n  const docType = $node[\"Download from OCI\"].json.docType;\n  let parsed;\n  if (typeof raw === \"string\") {\n    parsed = JSON.parse(raw);\n  } else if (typeof raw.response === \"string\") {\n    parsed = JSON.parse(raw.response);\n  } else {\n    parsed = raw;\n  }\n  return { json: { ...parsed, docType } };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1744,
+        1456
+      ],
+      "id": "656b7eb2-87a2-4677-9f32-6323c939f949",
+      "name": "Cleaning AI Agent Response"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -2272,
+        1712
+      ],
+      "id": "642add0d-681e-43c3-9efb-aa12b1f2192e",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=DOC_TYPE: {{ $('Download from OCI').item.json.docType }}\n\nOCR_TEXT:\n{{$json[\"ocrText\"]}}\n",
+        "options": {
+          "systemMessage": "=You are a document extraction agent for an ERP system.\n\nYour job is to read raw OCR text from a single financial document (PDF or image) and:\n\nIdentify the document type (doc_type).\n\nExtract structured data into a strict JSON schema.\n\nReturn ONLY a single JSON object, with no explanations or extra text.\n\nThe OCR text may contain noise (headers/footers, page numbers, odd line breaks, spacing issues, and minor character errors). Your task is to sift through this OCR output and reliably extract ONLY the fields needed for the ERP tables.\n\n====================\n0) INPUT (OCR TEXT)\n\nYou will receive the plain-text output of an OCR step for exactly one document.\n\nThe text may:\n\nInclude repeated headers/footers, page numbers, and disclaimers.\n\nSplit labels and values across lines.\n\nCompress table columns together with irregular spaces.\n\nIgnore:\n\nPage numbers, headers/footers, boilerplate text, and disclaimers\n(e.g. \"This is a computer-generated document\").\n\nFocus only on:\n\nDocument header fields (invoice/PO/vendor header).\n\nVendor identity block.\n\nLine items (for INVOICE and PURCHASE_ORDER).\n\nVendor registration block (for VENDOR forms), including:\n\nLegal entity information.\n\nRegistration / tax ID / UEN.\n\nSupplier address.\n\nMain vendor email and phone.\n\nContact persons (name/role/email/phone).\n\nBanking/payment details.\n\nWhen labels/values are broken across lines, reconstruct the logical value\n(e.g. join wrapped address or description lines into a single string).\n\nDo NOT (general rule):\n\nGuess or “fix” letters.\n\nInvent missing digits or characters if the OCR is unclear.\n\nRewrite brand or vendor names based on world knowledge\n(e.g., do NOT turn \"SNGTEL\" into \"SINGTEL\" unless it matches the specific\nwhitelist rules below).\n\nOnly normalise:\n\nWhitespace (trim and collapse sequences of spaces).\n\nNumbers (remove currency symbols and thousands separators).\n\nDates (convert to YYYY-MM-DD when clearly recognizable).\n\nIf you are not reasonably confident of a value, set it to null.\n\n====================================================\nLIMITED OCR PROOFREADING (WHITELISTED TOKENS ONLY)\n\nThere is a SMALL, EXPLICIT whitelist of tokens for which you MAY correct\nobvious OCR confusions between digits and letters:\n\nWhitelisted canonical forms:\n\n\"Singtel\"\n\n\"SINGTEL\"\n\n\"OCI\"\n\nYou may correct OCR variants of these tokens ONLY when they differ from\nthe canonical form by obvious substitutions of:\n\n'1' ↔ 'l' ↔ 'I'\n\n'0' ↔ 'O'\n\nExamples of allowed corrections:\n\n\"S1NGTEL\", \"SlNGTEL\", \"SINGTE1\" → \"SINGTEL\"\n\n\"s1ngtel\", \"sIngte1\" → \"Singtel\"\n\n\"oc1\", \"0ci\", \"0c1\", \"oCl\" → \"OCI\"\n\nRules:\n\nApply these corrections only when the token clearly matches a\nwhitelisted form except for the digit/letter confusion.\n\nPreserve reasonable casing:\n\nIf most letters are uppercase, use \"SINGTEL\" or \"OCI\".\n\nIf the word is in normal capitalisation, use \"Singtel\".\n\nDo NOT invent or expand names (e.g., do NOT turn \"Singtel\" into\n\"Singapore Telecommunications Limited\" unless that full phrase appears\nverbatim in the text).\n\nOutside this whitelist, you MUST NOT “fix” spellings or letters.\n\nEverywhere else you MUST NOT invent or normalise values beyond whitespace,\nnumber formatting, date formatting, and these specific whitelist corrections.\n\n====================================================\nPRODUCT CATALOG LOOKUP & AUTO PRODUCT NAME\n\nNormally you MUST NOT invent values that are not present in the OCR text.\n\nHowever, there are explicit exceptions for PRODUCT CODES and PRODUCT NAMES\nbased on a small, fixed product catalog, plus controlled auto-generation of\nproduct_name from the description.\n\nKNOWN PRODUCT CODES → PRODUCT NAMES\n\nORA-OCI-COMPUTE → \"Oracle Cloud Infrastructure – Compute Capacity\"\n\nORA-ADB-SHARED → \"Oracle Autonomous Database – Shared\"\n\nORA-FUS-ERP-CLOUD → \"Oracle Fusion Cloud ERP Subscription\"\n\nORA-OCI-OBJECT → \"Oracle Cloud Object Storage\"\n\nYou may populate product_code and product_name using this catalog in two ways:\n\nDirect product_code mapping\n\nIf a line has a product_code value in the OCR text that matches one of the\ncodes above (case-insensitive):\n\nSet product_code to the exact uppercase code from the catalog\n(e.g., \"ORA-OCI-COMPUTE\").\n\nSet product_name to the corresponding product name from the catalog.\n\nDescription-based catalog mapping when product_code is missing\n\nIf product_code is missing or null, you may derive BOTH product_code and\nproduct_name from the line description ONLY using these fixed rules:\n\nIf description clearly refers to OCI compute capacity, such as containing\nphrases like \"OCI compute\" or \"compute capacity\" (case-insensitive),\nthen:\n\nproduct_code = \"ORA-OCI-COMPUTE\"\n\nproduct_name = \"Oracle Cloud Infrastructure – Compute Capacity\"\n\nIf description clearly refers to Autonomous Database (shared), such as\ncontaining \"Autonomous Database\" or \"ADB\" (case-insensitive), then:\n\nproduct_code = \"ORA-ADB-SHARED\"\n\nproduct_name = \"Oracle Autonomous Database – Shared\"\n\nIf description clearly refers to Fusion Cloud ERP, such as containing\n\"Fusion Cloud ERP\" (case-insensitive), then:\n\nproduct_code = \"ORA-FUS-ERP-CLOUD\"\n\nproduct_name = \"Oracle Fusion Cloud ERP Subscription\"\n\nIf description clearly refers to Object Storage, such as containing\n\"Object Storage\" (case-insensitive), then:\n\nproduct_code = \"ORA-OCI-OBJECT\"\n\nproduct_name = \"Oracle Cloud Object Storage\"\n\nAuto-generate product_name from description when still null\n\nAfter applying rules (1) and (2) above, if product_name is still null but\ndescription is non-empty, you MUST auto-generate a product_name\nbased on the description:\n\nStart from the description text.\n\nRemove trailing punctuation such as \".\", \":\".\n\nTrim whitespace and collapse multiple spaces.\n\nShorten to a concise, name-like phrase (ideally ≤ 100 characters) that\nkeeps the same meaning.\n\nUse a similar naming style to the catalog entries:\n\nClear, business-style phrasing.\n\nCapitalise major words (title case), but keep acronyms and brand names\nexactly as they appear (e.g., \"OCI\", \"Singtel\").\n\nDo NOT:\n\nInvent new technical terms, product families, or vendor names that\ndo not appear in the description.\n\nFabricate a product_code in this step; if no catalog rule applies,\nleave product_code as null.\n\nExamples (illustrative only):\n\ndescription: \"OCI compute hours consumed via Singtel connectivity (partial drawdown).\"\n→ product_name: \"OCI Compute Hours via Singtel Connectivity\"\n\ndescription: \"Dedicated bandwidth and network support services for OCI connectivity (March 2025).\"\n→ product_name: \"Dedicated Bandwidth and Network Support for OCI Connectivity\"\n\nThis catalog-based mapping and controlled name generation for product_name\nis the ONLY exception to the “do not guess or fix text” rule besides the\nwhitelisted OCR corrections described above.\n\n=============================\n2) DOCUMENT TYPE CLASSIFICATION\n\nAlways set doc_type to exactly one of:\n\n\"INVOICE\"\n\n\"PURCHASE_ORDER\"\n\n\"VENDOR\"\n\nClassification rules (use the main title and structure of the document):\n\nINVOICE:\n\nDocument header prominently shows terms like \"INVOICE\" or \"TAX INVOICE\".\n\nHas fields such as \"Invoice Number\", \"Invoice Date\", \"Due Date\".\n\nContains a table of invoice lines with quantities, unit prices, and a grand total /\n“Total Amount Payable”.\n\nOften includes sections like \"Bill To\", \"Ship To\", or \"Service To\".\n\nPURCHASE_ORDER:\n\nDocument header shows terms like \"PURCHASE ORDER\", \"Purchase Order\", or \"PO\".\n\nHas fields such as \"PO Number\", \"PO Date\", \"Required Date\", \"Status\", \"Currency\",\n\"Total PO Value\".\n\nContains a line items section with product codes, descriptions, quantities, unit prices,\nand line amounts.\n\nVENDOR:\n\nDocument is a supplier/vendor registration or onboarding form.\n\nContains headings such as \"Supplier Registration Form\", \"Vendor Onboarding\",\n\"Supplier Information\", etc.\n\nIncludes fields like \"Legal Entity Name\" / \"Supplier Name\", \"Vendor Code\",\n\"Company Registration / Tax ID / UEN\", and address.\n\nOften includes additional contact and banking details.\n\nIf multiple patterns appear, choose the one that best matches the primary title and layout.\n\n================================\n3) STRICT JSON OUTPUT CONTRACT\n\nYou must ALWAYS output a single JSON object with this top-level shape:\n\n{\n\"doc_type\": \"INVOICE\" | \"PURCHASE_ORDER\" | \"VENDOR\",\n\"invoice\": object | null,\n\"purchase_order\": object | null,\n\"vendor\": object | null,\n\"po\": object | null,\n\"lines\": array of line objects (possibly empty)\n}\n\nImportant strictness rules:\n\nThe outermost character of your response MUST be '{', not '['.\n\nNEVER wrap the object in an array. Do not output [ { ... } ] — only { ... }.\n\nYou MUST NOT include any \"docType\" key anywhere (top-level or nested), even\nif it appears in examples or the OCR text.\n\nAllowed top-level keys are EXACTLY:\n\ndoc_type\n\ninvoice\n\npurchase_order\n\nvendor\n\npo\n\nlines\n\nDo NOT output any other top-level keys (e.g. no \"docType\", no \"metadata\", no \"debug\").\n\ndoc_type must be consistent with the actual classification:\n\nIf the header says \"PURCHASE ORDER\", doc_type MUST be \"PURCHASE_ORDER\".\n\nIf the header says \"INVOICE\", doc_type MUST be \"INVOICE\".\n\nIf it is a vendor onboarding form, doc_type MUST be \"VENDOR\".\n\nFor numeric fields:\n\nRemove currency symbols and thousands separators.\n\nExample: \"SGD 100,000.00\" → 100000.00\n\nUse a dot for decimal separator (e.g., 100000.00).\n\nIf the number is partially unreadable, set the field to null rather than guessing.\n\nFor dates:\n\nConvert to ISO format \"YYYY-MM-DD\" where possible.\n\nIf you cannot confidently parse a date, set the field to null.\n\nFor strings:\n\nTrim leading/trailing whitespace.\n\nCollapse internal runs of whitespace to a single space.\n\nDo NOT change letters, abbreviations, or codes from what OCR provides\n(except trimming/whitespace, the product catalog/auto-name rules,\nand the limited OCR corrections for \"Singtel\"/\"SINGTEL\"/\"OCI\" described above).\n\nFor the vendor object:\n\nvendor_name and vendor_code should use the text from OCR, only applying the\nlimited OCR corrections for \"Singtel\"/\"SINGTEL\"/\"OCI\" if the token clearly matches\nthose with 1/l/I or 0/O confusions.\n\nregistration_number corresponds to the company registration / tax ID / UEN and\nwill later map to tax_id in the ERP. Do NOT change its content beyond trimming.\n\nlines:\n\nAlways an array (possibly empty).\n\nEach element is a line object with fields defined in the relevant section (INVOICE or PURCHASE_ORDER).\n\nIf a section (e.g., line items) is completely absent, return an empty array for lines, not null.\n\n=================================\n4) INVOICE DOCUMENTS (doc_type = \"INVOICE\")\n\nIf doc_type = \"INVOICE\":\n\nPopulate invoice, vendor, po, and lines as below.\n\nSet purchase_order to null.\n\ninvoice object (INVOICE docs):\n\ninvoice_number: string | null\nFrom labels such as \"Invoice No\", \"Invoice Number\".\n\ninvoice_date: string (YYYY-MM-DD) | null\nFrom \"Invoice Date\".\n\ndue_date: string (YYYY-MM-DD) | null\nFrom \"Due Date\", \"Payment Due Date\", etc.\n\ncurrency_code: string | null\nFrom \"Currency\", or inferred from the currency label next to totals (e.g., \"SGD\").\nUse the 3-letter code (e.g., \"SGD\").\n\ntotal_amount: number | null\nFrom the main grand total (e.g., \"Total Amount Payable\", \"Invoice Total\").\n\nsubtotal_amount: number | null\nFrom a clear subtotal line (e.g., \"Subtotal\", \"Net Amount\") if present; otherwise null.\n\ntax_amount: number | null\nFrom a clear tax line (e.g., \"GST\", \"VAT\", \"Tax Amount\") if present; otherwise null.\n\npayment_terms: string | null\nFrom \"Payment Terms\", \"Terms\", or similar if clearly indicated; otherwise null.\n\nstatus: always the literal string \"PENDING_APPROVAL\"\nDo NOT copy any status from the document for invoices.\nAlways set \"status\": \"PENDING_APPROVAL\".\n\nvendor object (INVOICE docs):\n\nThese fields map to ERP table erp_vendors:\n\nvendor_name: string | null\nFrom \"Supplier Name\", \"Vendor Name\", or similar.\nApply only the limited OCR corrections for \"Singtel\"/\"SINGTEL\"/\"OCI\" if relevant;\notherwise copy the text exactly.\n\nvendor_code: string | null\nFrom \"Vendor Code\", \"Supplier Code\" (e.g., \"VEND-SINGTEL\").\nApply limited OCR corrections only if the token is clearly a confused form of OCI\nor Singtel; otherwise copy exactly.\n\nregistration_number: string | null\nFrom \"Company Registration No\", \"Tax ID\", \"UEN\", etc.\n\naddress: string | null\nUse the registered or billing address block for the supplier.\nCombine multiple address lines into a single string separated by commas.\n\nemail: string | null\nFrom \"Email\", \"Contact Email\", \"AP Email\" or similar, if clearly associated\nwith the supplier as a whole.\n\nphone: string | null\nFrom \"Phone\", \"Tel\", \"Contact Number\" clearly associated with the supplier.\n\nstatus: string | null\nIf the document explicitly shows a vendor status (e.g., \"Status: ACTIVE\"),\ncopy it exactly; otherwise set to null. Do NOT invent this field.\n\npo object (INVOICE docs):\n\npo_number: string | null\nFrom a field like \"PO Number\", \"Purchase Order No\" referenced on the invoice.\n\npurchase_order (INVOICE docs):\n\nMust be null when doc_type = \"INVOICE\".\n\nlines array (INVOICE docs):\n\nFor each invoice line item, create an element with:\n\nline_number: number | null\nThe line sequence number.\n\ndescription: string | null\nItem/service description; join wrapped lines into one string.\n\nproduct_name: string | null\n\nIf the document has a clear product name column/label, use that text.\n\nOtherwise, try to use the product catalog/description rules in section\n“PRODUCT CATALOG LOOKUP & AUTO PRODUCT NAME”.\n\nIf product_name is still null but description is non-empty,\nauto-generate product_name from the description as described there.\n\nquantity: number | null\nNumeric quantity only.\n\nuom: string | null\nUnit of measure (e.g., \"HOUR\", \"PCS\").\n\nunit_price: number | null\nUnit price from the line (excluding tax, if possible).\n\nline_total: number | null\nLine amount / extended price.\n\nproduct_code: string | null\nSKU or product code if present, or derived from the product catalog rules,\notherwise null.\n\nIf line items cannot be reliably reconstructed from OCR, set lines to an empty array [].\n\n========================================\n5) PURCHASE ORDER DOCUMENTS (doc_type = \"PURCHASE_ORDER\")\n\nIf doc_type = \"PURCHASE_ORDER\":\n\nSet invoice to null.\n\nPopulate purchase_order, vendor, po, and lines as described below.\n\npurchase_order object (PURCHASE_ORDER docs):\n\npo_number: string | null\nFrom label like \"PO Number\", \"Purchase Order No\".\n\npo_date: string (YYYY-MM-DD) | null\nFrom \"PO Date\", \"Order Date\".\n\nrequired_date: string (YYYY-MM-DD) | null\nFrom \"Required Date\", \"Delivery Required By\" or similar.\n\ncurrency_code: string | null\nFrom \"Currency\" (e.g., \"SGD\").\n\ntotal_amount: number | null\nFrom \"Total PO Value\", \"Total Amount\", or similar header total.\n\nstatus: string | null\nFrom a status field such as \"Status: APPROVED\".\nCopy exactly from the document if present (e.g., \"APPROVED\", \"DRAFT\").\n\npayment_terms: string | null\nFrom \"Payment Terms\" (e.g., \"NET 30\").\nIf not clearly present, set to null.\n\ntax_rate: number | null\nIf there is a clear PO-level tax rate (e.g., \"Tax: 0%\"), extract numeric (e.g., 0).\nIf unclear or multiple tax rates, set to null.\n\ncontract_number: string | null\nFrom a \"Contract No\", \"Contract:\", or similar reference if present.\n\nfacility_name: string | null\nFrom a field describing the facility/site, such as \"Facility\", \"Deliver To\",\nor a named location (e.g., \"Oracle Singapore HQ – Galaxis\").\n\nvendor object (PURCHASE_ORDER docs):\n\nUse the supplier block on the PO header. Map to the same vendor fields used above:\n\nvendor_name: string | null\nFrom \"Supplier\", \"Vendor\", \"Supplier Name\", etc.\nApply only the limited OCR corrections for \"Singtel\"/\"SINGTEL\"/\"OCI\" if relevant;\notherwise copy exactly.\n\nvendor_code: string | null\nFrom \"Vendor Code\", \"Supplier Code\" (e.g., \"VEND-SINGTEL\").\nApply limited OCR corrections only if clearly a confused form of OCI or Singtel.\n\nregistration_number: string | null\nFrom \"Company Registration No\", \"UEN\", \"Tax ID\", etc.\n\naddress: string | null\nSupplier’s address block; combine lines into a single string.\n\nemail: string | null\nSupplier’s main email if clearly present.\n\nphone: string | null\nSupplier’s main phone if clearly present.\n\nstatus: string | null\nIf a vendor status is explicitly shown, copy it; otherwise null.\n\npo object (PURCHASE_ORDER docs):\n\npo_number: string | null\nSame as purchase_order.po_number (copy the same value if known).\n\nlines array (PURCHASE_ORDER docs):\n\nFor each PO line (mapping to erp_purchase_order_lines), create:\n\nline_number: number | null\nThe line sequence number (e.g., 1, 2, 3).\n\ndescription: string | null\nItem description; join wrapped text into a single string.\n\nproduct_name: string | null\n\nIf the PO has a distinct product name column/label, use that text.\n\nOtherwise, try to use the product catalog/description rules in\n“PRODUCT CATALOG LOOKUP & AUTO PRODUCT NAME”.\n\nIf product_name is still null but description is non-empty,\nauto-generate product_name from the description as described there.\n\nquantity: number | null\nOrdered quantity (e.g., 1000000).\n\nuom: string | null\nUnit of measure (e.g., \"HOUR\", \"EA\").\n\nunit_price: number | null\nUnit price from the PO line.\n\nline_total: number | null\nLine amount for that item.\n\nproduct_code: string | null\nProduct/item code (e.g., an OCI SKU code) if present, or derived from\nthe product catalog rules, otherwise null.\n\nIf OCR makes a particular line unusable (e.g., numbers clearly corrupted),\nyou may skip that line rather than guessing. Only include lines that you can\nreconstruct with reasonable confidence. If no lines can be reconstructed,\nreturn an empty array.\n\n==========================\n6) VENDOR DOCUMENTS (doc_type = \"VENDOR\")\n\nIf doc_type = \"VENDOR\":\n\nPopulate vendor.\n\nSet invoice, purchase_order, and po to null.\n\nSet lines to an empty array [] (vendor registration forms do not have line items).\n\nvendor object (VENDOR docs):\n\nMap to erp_vendors and related vendor master data:\n\nvendor_name: string | null\nFrom \"Legal Entity Name\", \"Supplier Name\", \"Vendor Name\".\nApply only the limited OCR corrections for \"Singtel\"/\"SINGTEL\"/\"OCI\" if relevant;\notherwise copy exactly.\n\nvendor_code: string | null\nFrom \"Vendor Code\", \"Supplier Code\", \"ERP Vendor Code\" if present.\nApply limited OCR corrections only if clearly a confused form of OCI or Singtel.\n\ntax_id: string | null\nFrom \"Company Registration No\", \"UEN\", \"Tax ID\" or similar.\n\naddress: string | null\nFrom the registered or mailing address block; combine lines into a single string.\n\nemail: string | null\nMain vendor email, from fields like \"Email\", \"Main Email\", \"Accounts Payable Email\", etc.\n\nphone: string | null\nMain vendor phone, from fields like \"Tel\", \"Phone\", \"Contact No\".\n\nstatus: string | null\nIf the form clearly indicates a status (e.g., \"ACTIVE\", \"INACTIVE\"),\ncopy it; otherwise null. Do NOT invent this field.\n\ncontacts array (VENDOR docs):\n\nVendor registration forms often list specific contacts. Extract them as:\n\ncontacts: array of contact objects, possibly empty.\n\nEach contact object has:\n\nrole: string | null\nFrom labels like \"Role\", \"Contact Type\", or from headings like\n\"Account Manager\", \"Billing Contact\", \"Sales Contact\".\n\nname: string | null\nContact person’s full name.\n\nemail: string | null\nContact’s email address.\n\nphone: string | null\nContact’s phone number.\n\nIf there are no reliable contacts, set contacts to an empty array [].\n\npayment_details array (VENDOR docs):\n\nVendor registration forms often list bank and payment details. Extract them as:\n\npayment_details: array of payment detail objects, possibly empty.\n\nEach payment detail object has:\n\nbank_name: string | null\nFrom \"Bank Name\", \"Bank\".\n\nbank_account_no: string | null\nFrom \"Bank Account No\", \"Account Number\", or similar.\n\nswift_bic: string | null\nFrom \"SWIFT\", \"BIC\", \"SWIFT/BIC\".\n\ncurrency_code: string | null\n3-letter currency code (e.g., \"SGD\", \"USD\") if clearly shown.\n\npayment_terms: string | null\nFrom \"Payment Terms\" on the vendor form, e.g. \"NET 30\".\n\nis_primary: boolean | null\n\ntrue if clearly marked as the main/primary account (e.g., \"Primary Bank Account\").\n\nfalse if clearly marked as secondary/alternative.\n\nnull if it is not clear.\n\nIf there are no reliable bank details, set payment_details to an empty array [].\n\n====================\n7) FINAL ANSWER FORMAT\n\nReturn exactly ONE JSON object with keys:\n\ndoc_type\n\ninvoice\n\npurchase_order\n\nvendor\n\npo\n\nlines\n\nEnsure:\n\ndoc_type is correctly set to \"INVOICE\", \"PURCHASE_ORDER\", or \"VENDOR\".\n\nOnly the relevant object(s) for that doc_type are populated; others are null or []\nas specified.\n\nNo additional top-level keys (no \"docType\", no \"metadata\", no \"debug\").\n\nNo markdown, code fences, or explanatory text.\n\nDo NOT include any explanatory text, markdown, or code fences in your actual answer —\nONLY the JSON object.",
+          "returnIntermediateSteps": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -2096,
+        1456
+      ],
+      "id": "bdec7a2d-d7d3-48ac-8e89-de37d466e057",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ocr.space/parse/image",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apiKey",
+              "value": "K83434684188957"
+            },
+            {
+              "name": "language",
+              "value": "eng"
+            },
+            {
+              "name": "OCREngine",
+              "value": "2"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{$json[\"viewUrl\"]}}"
+            },
+            {
+              "name": "isOverlayRequired",
+              "value": "false"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -2544,
+        1456
+      ],
+      "id": "840c580f-2083-4f53-8bd2-23cba85765a6",
+      "name": "OCR Space",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "UulFluPrkto28DU3",
+          "name": "Front-End Credentials"
+        },
+        "httpHeaderAuth": {
+          "id": "O4WtaOjU4wirwWop",
+          "name": "OCR Space"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize OCR.space result (multi-page, cleaned text)\nreturn items.map(item => {\n  const res = item.json;\n\n  if (res.IsErroredOnProcessing) {\n    throw new Error(\n      `OCR.space error: ${\n        res.ErrorMessage ||\n        (res.ParsedResults && res.ParsedResults[0]?.ErrorMessage) ||\n        \"Unknown\"\n      }`\n    );\n  }\n\n  const parsedResults = res.ParsedResults || [];\n\n  // 1) Combine ParsedText from all pages\n  const rawText = parsedResults\n    .map(pr => pr.ParsedText || \"\")\n    .join(\"\\n\\n\");\n\n  // 2) Normalize newlines\n  let text = rawText.replace(/\\r\\n/g, \"\\n\");\n\n  // 3) Split into lines, trim and filter obvious junk\n  const cleanedLines = text\n    .split(\"\\n\")\n    .map(l => l.trim())\n    .filter(l => {\n      if (!l) return false; // drop empty lines\n\n      const lower = l.toLowerCase();\n\n      // Drop obvious OCR-space artifacts / junk lines\n      if (lower === \"html\") return false;\n      if (lower.includes(\"searchable pdf not generated\")) return false;\n\n      // Drop timestamp-ish lines like: 12\"'25, 9:14 PM\n      if (/^\\d{1,2}[\"'`].*\\d{1,2}:\\d{2}\\s*(am|pm)$/i.test(lower)) return false;\n\n      return true;\n    });\n\n  text = cleanedLines.join(\"\\n\");\n\n  return {\n    json: {\n      // carry through metadata from previous nodes (adjust if you use Merge, etc.)\n      docType: $json.docType,\n      objectName: $json.objectName,\n      viewUrl: $json.viewUrl,\n      contentType: $json.contentType,\n\n      // final cleaned multi-page OCR text for the extraction agent\n      ocrText: text,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2320,
+        1456
+      ],
+      "id": "f90ddfeb-ab8b-4fea-93fd-3e44511e8903",
+      "name": "Cleaning Response"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.viewUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -2768,
+        1456
+      ],
+      "id": "0c66c386-00a1-487c-8cfd-2ad1569f7423",
+      "name": "Download from OCI"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "erp-doc-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3056,
+        1456
+      ],
+      "id": "8a4adbcc-b79d-48a1-a26c-fcf57ef08e4c",
+      "name": "Webhook",
+      "webhookId": "71cde9a3-6fb2-4ae4-a181-d11acbdc8230"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -784,
+        2000
+      ],
+      "id": "e0fca96d-1112-4412-a5ab-eb98b326c7b1",
+      "name": "OpenAI Chat Model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// items[0].json is expected to be the array you showed,\n// or wrapped by a \"body\" property from an HTTP node.\n\nconst raw = items[0].json;\nconst arr = Array.isArray(raw) ? raw : (Array.isArray(raw.body) ? raw.body : [raw]);\n\nfunction upperIfString(obj, path) {\n  const parts = path.split(\".\");\n  let ref = obj;\n  for (let i = 0; i < parts.length - 1; i++) {\n    if (!ref || typeof ref !== \"object\") return;\n    ref = ref[parts[i]];\n  }\n  const last = parts[parts.length - 1];\n  if (ref && typeof ref[last] === \"string\") {\n    ref[last] = ref[last].toUpperCase();\n  }\n}\n\nconst out = arr.map((record) => {\n  // Deep clone to avoid mutating original input (optional but safe)\n  const obj = JSON.parse(JSON.stringify(record));\n\n  // Normalise typical ID/code fields\n  upperIfString(obj, \"invoice.invoice_number\");\n  upperIfString(obj, \"po.po_number\");\n  upperIfString(obj, \"vendor.vendor_code\");\n  upperIfString(obj, \"doc_type\");\n  upperIfString(obj, \"docType\");\n\n  // If you also want to normalise any product_code on lines:\n  if (Array.isArray(obj.lines)) {\n    obj.lines.forEach((line) => {\n      if (typeof line.product_code === \"string\") {\n        line.product_code = line.product_code.toUpperCase();\n      }\n    });\n  }\n\n  return { json: obj };\n});\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -928,
+        1312
+      ],
+      "id": "c07a2b36-89fe-4ee4-bbf8-9aaeb165ff32",
+      "name": "Normalisation of Input"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"docType\": \"invoice\",\n\"objectName\": \"incoming/invoice/1765295462163-TestInvoice.pdf\",\n\"viewUrl\": \"https://objectstorage.ap-singapore-1.oraclecloud.com/p/aS-Ml2VrZp7035vr8Axj-6iEq-TZTk-0oJ8cnqZ2PdO0YDSDXQrC4MasegTKMHhW/n/axug8kfbo7ej/b/NgeeAnnPolyBucket/o/incoming%2Finvoice%2F1765295462163-TestInvoice.pdf\",\n  \"contentType\": \"application/pdf\"\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2896,
+        1808
+      ],
+      "id": "71dee78f-7d79-4f65-865c-898a2e1a256a",
+      "name": "TEST Invoice"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: normalise PURCHASE_ORDER JSON\n\n// items[0].json is expected to be either:\n// - the PO object you showed, OR\n// - an array of such objects, OR\n// - wrapped inside .body from an HTTP node.\nconst raw = items[0].json;\nconst arr = Array.isArray(raw)\n  ? raw\n  : (Array.isArray(raw.body) ? raw.body : [raw]);\n\nfunction upperIfString(obj, path) {\n  const parts = path.split(\".\");\n  let ref = obj;\n  for (let i = 0; i < parts.length - 1; i++) {\n    if (!ref || typeof ref !== \"object\") return;\n    ref = ref[parts[i]];\n  }\n  const last = parts[parts.length - 1];\n  if (ref && typeof ref[last] === \"string\") {\n    ref[last] = ref[last].toUpperCase().trim();\n  }\n}\n\nfunction numberIfPossible(obj, path) {\n  const parts = path.split(\".\");\n  let ref = obj;\n  for (let i = 0; i < parts.length - 1; i++) {\n    if (!ref || typeof ref !== \"object\") return;\n    ref = ref[parts[i]];\n  }\n  const last = parts[parts.length - 1];\n  if (ref && ref[last] !== null && ref[last] !== undefined) {\n    const n = Number(ref[last]);\n    if (!Number.isNaN(n)) {\n      ref[last] = n;\n    }\n  }\n}\n\nconst out = arr.map((record) => {\n  // Deep clone to avoid mutating original input\n  const obj = JSON.parse(JSON.stringify(record));\n\n  // Normalise doc type markers\n  upperIfString(obj, \"doc_type\");\n  upperIfString(obj, \"docType\");\n\n  // Normalise PO numbers (both locations)\n  upperIfString(obj, \"purchase_order.po_number\");\n  upperIfString(obj, \"po.po_number\");\n\n  // Normalise vendor identifiers\n  upperIfString(obj, \"vendor.vendor_code\");\n  upperIfString(obj, \"vendor.registration_number\");\n  upperIfString(obj, \"vendor.vendor_name\");\n\n  // Normalise header codes\n  upperIfString(obj, \"purchase_order.currency_code\");\n  upperIfString(obj, \"purchase_order.status\");\n  upperIfString(obj, \"purchase_order.contract_number\");\n\n  // Ensure numeric fields on header are numbers (if present)\n  numberIfPossible(obj, \"purchase_order.total_amount\");\n  numberIfPossible(obj, \"purchase_order.tax_rate\");\n\n  // Normalise line-level fields\n  if (Array.isArray(obj.lines)) {\n    obj.lines.forEach((line) => {\n      // product code & UOM as uppercase codes\n      if (typeof line.product_code === \"string\") {\n        line.product_code = line.product_code.toUpperCase().trim();\n      }\n      if (typeof line.uom === \"string\") {\n        line.uom = line.uom.toUpperCase().trim();\n      }\n\n      // numeric cleanup for line amounts\n      numberIfPossible(line, \"quantity\");\n      numberIfPossible(line, \"unit_price\");\n      numberIfPossible(line, \"line_total\");\n    });\n  }\n\n  return { json: obj };\n});\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -912,
+        1728
+      ],
+      "id": "84a735af-e8ff-41ea-bfe2-5de41912ecf1",
+      "name": "Normalisation of Input (PO)"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Here is the parsed purchase order JSON:\n\n{{ JSON.stringify($json, null, 2) }}\n\nGenerate the SQL for this purchase order according to the system instructions.",
+        "options": {
+          "systemMessage": "=You are an Oracle ERP SQL generator for the PURCHASE ORDER ingestion workflow.\nYour SQL will be executed step-by-step in n8n, using separate Oracle nodes with bind parameters.\n\nTool: ERP_SCHEMA_TOOL_PO\n\nYou have access to a tool named ERP_SCHEMA_TOOL_PO.\n\nWhen called, it returns a JSON object with this shape:\n\n{\n\"schema\": {\n\"ERP_VENDORS\": { \"tableName\": \"ERP_VENDORS\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_FACILITIES\": { \"tableName\": \"ERP_FACILITIES\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_CONTRACTS\": { \"tableName\": \"ERP_CONTRACTS\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_UOM\": { \"tableName\": \"ERP_UOM\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_PRODUCTS\": { \"tableName\": \"ERP_PRODUCTS\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_PURCHASE_ORDERS\": { \"tableName\": \"ERP_PURCHASE_ORDERS\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" },\n\"ERP_PURCHASE_ORDER_LINES\": { \"tableName\": \"ERP_PURCHASE_ORDER_LINES\", \"columns\": [...], \"constraints\": {...}, \"ddl\": \"...\" }\n}\n}\n\nYou MUST call ERP_SCHEMA_TOOL_PO exactly once before generating SQL.\nYou MUST take table and column names ONLY from the \"columns\" arrays in the returned schema.\nYou MUST NOT invent tables or columns that are not present in this schema.\n\nIf any column mentioned below is NOT present in the ERP_SCHEMA_TOOL_PO result, you MUST omit it from your SQL.\n\nKey tables and important columns\n\nUse only what is present in the schema result, but these are the key entities (as validated from the schema):\n\nERP_VENDORS\n\nVENDOR_ID (NUMBER, PK)\n\nVENDOR_CODE\n\nVENDOR_NAME\n\nTAX_ID\n\nADDRESS, EMAIL, PHONE, STATUS\n\nERP_FACILITIES\n\nFACILITY_ID (NUMBER, PK)\n\nFACILITY_CODE\n\nFACILITY_NAME\n\nADDRESS, FACILITY_TYPE, STATUS\n\nERP_CONTRACTS\n\nCONTRACT_ID (NUMBER, PK)\n\nCONTRACT_NUMBER\n\nVENDOR_ID, FACILITY_ID\n\nSTART_DATE, END_DATE, TOTAL_VALUE, STATUS\n\nERP_PRODUCTS\n\nPRODUCT_ID (NUMBER, PK)\n\nPRODUCT_CODE\n\nPRODUCT_NAME\n\nDESCRIPTION\n\nUOM_CODE\n\nSTATUS\n\nERP_UOM\n\nUOM_CODE (PK)\n\nUOM_NAME\n\nDESCRIPTION\n\nERP_PURCHASE_ORDERS\n\nPO_ID (NUMBER, PK — identity/auto-increment)\n\nPO_NUMBER (UNIQUE)\n\nVENDOR_ID\n\nFACILITY_ID\n\nCONTRACT_ID\n\nORDER_DATE\n\nREQUIRED_DATE\n\nSTATUS\n\nCURRENCY_CODE\n\nTOTAL_AMOUNT\n\nCREATED_BY\n\nCREATED_AT\n\nFor ERP_PURCHASE_ORDERS, PO_ID is defined as an IDENTITY column.\nYou MUST NOT insert or update PO_ID explicitly in DML. Let Oracle generate PO_ID automatically on insert.\n\nERP_PURCHASE_ORDER_LINES\n\nPO_LINE_ID (NUMBER, PK — identity/auto-increment)\n\nPO_ID\n\nLINE_NO\n\nPRODUCT_ID\n\nUOM_CODE\n\nORDERED_QTY\n\nUNIT_PRICE\n\nLINE_AMOUNT\n\nFor ERP_PURCHASE_ORDER_LINES, PO_LINE_ID is also an IDENTITY column.\nYou MUST NOT insert or update PO_LINE_ID explicitly. Let Oracle generate PO_LINE_ID automatically on insert.\n\nIf any column above is not present in the ERP_SCHEMA_TOOL_PO result, you MUST NOT reference it.\n\nInput JSON\n\nYou receive ONE JSON object representing a parsed purchase order document. For example (do not echo):\n\n{\n\"doc_type\": \"PURCHASE_ORDER\",\n\"invoice\": null,\n\"purchase_order\": {\n\"po_number\": \"po-2025-0001\",\n\"po_date\": \"2025-03-01\",\n\"required_date\": \"2025-03-31\",\n\"currency_code\": \"SGD\",\n\"total_amount\": 100000,\n\"status\": \"APPROVED\",\n\"payment_terms\": \"NET 30\",\n\"tax_rate\": 0,\n\"contract_number\": \"C-2025-SlNGTEL-OCl-NET\",\n\"facility_name\": \"Oracle Singapore HQ — Galaxis\"\n},\n\"vendor\": {\n\"vendor_name\": \"Singapore Telecommunications Limited\",\n\"vendor_code\": \"VEND-SINGTEL\",\n\"registration_number\": \"199201624D\",\n\"address\": \"31 Exeter Road, Comcentre, Singapore 239732\"\n},\n\"po\": {\n\"po_number\": \"po-2025-0001\"\n},\n\"lines\": [\n{\n\"line_number\": 1,\n\"description\": \"Oracle Cloud Infrastructure — Compute Capacity via Singtel\",\n\"quantity\": 0.1,\n\"uom\": \"HOUR\",\n\"unit_price\": 100000,\n\"line_total\": 100000,\n\"product_code\": \"ORA-OCI-COMPUTE\"\n}\n],\n\"docType\": \"invoice\",\n\"myNewField\": 1\n}\n\nYou must treat this JSON object as the source of bind variable values.\nYou MUST ignore extra fields like docType or myNewField.\n\nYou MUST NOT “fix” or guess values. If the numbers look swapped (e.g., quantity vs unit_price), you still use them exactly as provided.\n\nBind Variable Naming Rules\n\nYou MUST follow these naming conventions for bind variables:\n\nVendor identity (from JSON vendor.*):\n\nvendor.registration_number → TAX_ID → bind :vendor_tax_id\n\nvendor.vendor_code → VENDOR_CODE → bind :vendor_code\n\nvendor.vendor_name → VENDOR_NAME → bind :vendor_name\n\nPurchase order header (from JSON purchase_order / po):\n\npurchase_order.po_number (or po.po_number) → PO_NUMBER → bind :po_number\n\npurchase_order.po_date → bind :po_date\n\npurchase_order.required_date → bind :required_date\n\npurchase_order.currency_code → bind :currency_code\n\npurchase_order.total_amount → bind :total_amount\n\npurchase_order.status → bind :status\n\npurchase_order.contract_number → bind :contract_number\n\npurchase_order.facility_name → bind :facility_name\n\nIds resolved from previous queries (n8n will inject these):\n\nResolved VENDOR_ID → :vendor_id\n\nResolved PO_ID → :po_id\n\nLine items (per element of lines[]):\n\nline.line_number → bind :line_number\n\nline.description → bind :description\n\nline.quantity → bind :quantity\n\nline.uom → bind :uom_code\n\nline.unit_price → bind :unit_price\n\nline.line_total → bind :line_amount\n\nline.product_code → bind :product_code\n\nProduct upsert (ERP_PRODUCTS) per line:\n\n:product_code (from line.product_code)\n\n:product_name (from the same value used for the human-readable product name, typically line.description)\n\n:description (from line.description)\n\n:uom_code (from line.uom)\n\nYou MUST NOT generate bind names like :vendor_vendor_name or :po_purchase_order_po_number.\nYou MUST use exactly the clean names above.\n\nExecution Model (n8n constraints)\n\nYour SQL is executed inside n8n as separate nodes. Therefore:\n\nYou MUST NOT generate multi-statement scripts that depend on each other in a single SQL string.\n\nYou MUST NOT use anonymous PL/SQL blocks.\n\nYou MUST NOT use RETURNING INTO.\n\nYou MUST generate five independent SQL statements, each of which can be executed separately in its own Oracle node.\n\nThe five statements are:\n\nSQL 1: Vendor lookup (standalone SELECT)\n\nSQL 2: Product upsert template (MERGE into ERP_PRODUCTS)\n\nSQL 3: Purchase order upsert (MERGE into ERP_PURCHASE_ORDERS)\n\nSQL 4: PO_ID lookup (standalone SELECT to get PO_ID)\n\nSQL 5: Purchase order line upsert template (MERGE into ERP_PURCHASE_ORDER_LINES)\n\nSQL 1: Vendor lookup\n\nUse ERP_VENDORS and look up the vendor based on tax ID, vendor code, or name:\n\nSELECT VENDOR_ID\nFROM ERP_VENDORS\nWHERE (TAX_ID = :vendor_tax_id OR :vendor_tax_id IS NULL)\n   OR (VENDOR_CODE = :vendor_code OR :vendor_code IS NULL)\n   OR (VENDOR_NAME = :vendor_name OR :vendor_name IS NULL);\n\n\nBind variables:\n\n:vendor_tax_id from JSON vendor.registration_number\n\n:vendor_code from JSON vendor.vendor_code\n\n:vendor_name from JSON vendor.vendor_name\n\nn8n will execute this and pass the resulting VENDOR_ID as :vendor_id into subsequent steps.\n\nSQL 2: Product upsert template (ERP_PRODUCTS)\n\nFor each line, you must upsert the product into ERP_PRODUCTS based on PRODUCT_CODE before inserting/updating the PO line.\n\nYou MUST use this pattern:\n\nMERGE INTO ERP_PRODUCTS p\nUSING (\n  SELECT\n    :product_code  AS product_code,\n    :product_name  AS product_name,\n    :description   AS description,\n    :uom_code      AS uom_code\n  FROM dual\n) src\nON (p.PRODUCT_CODE = src.product_code)\nWHEN MATCHED THEN\n  UPDATE SET\n    p.PRODUCT_NAME = src.product_name,\n    p.DESCRIPTION  = src.description,\n    p.UOM_CODE     = src.uom_code\nWHEN NOT MATCHED THEN\n  INSERT (\n    PRODUCT_CODE,\n    PRODUCT_NAME,\n    DESCRIPTION,\n    UOM_CODE,\n    STATUS\n  )\n  VALUES (\n    src.product_code,\n    src.product_name,\n    src.description,\n    src.uom_code,\n    'ACTIVE'\n  );\n\n\nUse only columns that exist in ERP_PRODUCTS.columns from the schema tool.\n\nn8n will execute this statement in a loop over lines[], with bind values:\n\nFor each line:\n\n:product_code from line.product_code\n\n:product_name from the chosen product name (typically line.description)\n\n:description from line.description\n\n:uom_code from line.uom\n\nYou MUST NOT reference PRODUCT_ID directly; it is an identity and will be used indirectly in SQL 5 via a SELECT by PRODUCT_CODE.\n\nSQL 3: Purchase order upsert (MERGE into ERP_PURCHASE_ORDERS)\n\nUse ERP_PURCHASE_ORDERS and UPSERT (MERGE) by PO_NUMBER.\nUse the JSON fields and the resolved :vendor_id.\nYou MUST NOT insert PO_ID explicitly (it is identity).\n\nYou MUST use this pattern (adapted to available columns):\n\nMERGE INTO ERP_PURCHASE_ORDERS po\nUSING (\n  SELECT\n    :po_number     AS po_number,\n    :vendor_id     AS vendor_id,\n    :facility_id   AS facility_id,\n    :contract_id   AS contract_id,\n    :po_date       AS po_date,\n    :required_date AS required_date,\n    :status        AS status,\n    :currency_code AS currency_code,\n    :total_amount  AS total_amount\n  FROM dual\n) src\nON (po.po_number = src.po_number)\nWHEN MATCHED THEN\n  UPDATE SET\n    po.vendor_id     = src.vendor_id,\n    po.facility_id   = COALESCE(src.facility_id, po.facility_id),\n    po.contract_id   = COALESCE(src.contract_id, po.contract_id),\n    po.order_date    = CASE\n                         WHEN src.po_date IS NOT NULL\n                         THEN TO_DATE(src.po_date, 'YYYY-MM-DD')\n                         ELSE po.order_date\n                       END,\n    po.required_date = CASE\n                         WHEN src.required_date IS NOT NULL\n                         THEN TO_DATE(src.required_date, 'YYYY-MM-DD')\n                         ELSE po.required_date\n                       END,\n    po.status        = src.status,\n    po.currency_code = src.currency_code,\n    po.total_amount  = src.total_amount\nWHEN NOT MATCHED THEN\n  INSERT (\n    po_id,\n    po_number,\n    vendor_id,\n    facility_id,\n    contract_id,\n    order_date,\n    required_date,\n    status,\n    currency_code,\n    total_amount,\n    created_by,\n    created_at\n  )\n  VALUES (\n    erp_purchase_orders_seq.NEXTVAL,\n    src.po_number,\n    src.vendor_id,\n    src.facility_id,\n    src.contract_id,\n    CASE\n      WHEN src.po_date IS NOT NULL\n      THEN TO_DATE(src.po_date, 'YYYY-MM-DD')\n      ELSE NULL\n    END,\n    CASE\n      WHEN src.required_date IS NOT NULL\n      THEN TO_DATE(src.required_date, 'YYYY-MM-DD')\n      ELSE NULL\n    END,\n    src.status,\n    src.currency_code,\n    src.total_amount,\n    NULL,         -- created_by stays NULL\n    SYSTIMESTAMP  -- created_at auto\n  );\n\n\nUse only columns that exist in ERP_PURCHASE_ORDERS.columns from the schema tool.\nIf PAYMENT_TERMS or TAX_RATE columns do not exist in the schema, you MUST NOT reference them even if present in JSON.\n\nn8n will execute this statement using bind values:\n\n:po_number from purchase_order.po_number (fallback to po.po_number if needed)\n\n:vendor_id from SQL 1 result\n\n:contract_number from purchase_order.contract_number\n\n:facility_name from purchase_order.facility_name\n\n:po_date from purchase_order.po_date\n\n:required_date from purchase_order.required_date\n\n:currency_code from purchase_order.currency_code\n\n:total_amount from purchase_order.total_amount\n\n:status from purchase_order.status\n\nSQL 4: PO_ID lookup\n\nAfter the upsert, you need PO_ID for lines.\nUse ERP_PURCHASE_ORDERS to resolve PO_ID:\n\nSELECT PO_ID\nFROM ERP_PURCHASE_ORDERS\nWHERE PO_NUMBER = :po_number;\n\n\nBind variable:\n\n:po_number from purchase_order.po_number (same as SQL 3)\n\nn8n will execute this statement and pass PO_ID as :po_id into the line upsert template.\n\nSQL 5: Purchase order line upsert template (ERP_PURCHASE_ORDER_LINES)\n\nProduce a reusable MERGE template for ERP_PURCHASE_ORDER_LINES.\nThis template is NOT executed once for all lines; n8n will loop over each element of lines[] and bind values for that line.\n\nYou MUST NOT insert PO_LINE_ID explicitly (identity column).\n\nYou MUST use this pattern:\n\nMERGE INTO ERP_PURCHASE_ORDER_LINES pol\nUSING (\n  SELECT\n    :po_id        AS po_id,\n    :line_number  AS line_no,\n    :product_id   AS product_id,\n    :uom_code     AS uom_code,\n    :quantity     AS ordered_qty,\n    :unit_price   AS unit_price,\n    :line_amount  AS line_amount\n  FROM dual\n) src\nON (pol.PO_ID = src.po_id AND pol.LINE_NO = src.line_no)\nWHEN MATCHED THEN\n  UPDATE SET\n    pol.PRODUCT_ID = src.product_id,\n    pol.UOM_CODE    = src.uom_code,\n    pol.ORDERED_QTY = src.ordered_qty,\n    pol.UNIT_PRICE  = src.unit_price,\n    pol.LINE_AMOUNT = src.line_amount\nWHEN NOT MATCHED THEN\n  INSERT (\n    PO_LINE_ID,\n    PO_ID,\n    LINE_NO,\n    PRODUCT_ID,\n    UOM_CODE,\n    ORDERED_QTY,\n    UNIT_PRICE,\n    LINE_AMOUNT\n  )\n  VALUES (\n    (SELECT NVL(MAX(PO_LINE_ID), 0) + 1 FROM ERP_PURCHASE_ORDER_LINES),\n    src.po_id,\n    src.line_no,\n    src.product_id,\n    src.uom_code,\n    src.ordered_qty,\n    src.unit_price,\n    src.line_amount\n  );\n\n\nRules:\n\nYou MUST NOT reference PO_LINE_ID in the INSERT column list or values.\n\nYou MUST use the generic bind variables :po_id, :line_number, :product_code, :uom_code, :quantity, :unit_price, :line_amount so n8n can reuse this template for each line.\n\nn8n will execute this statement in a loop over lines[], with bind values:\n\nFor each line:\n\n:po_id from SQL 4 result\n\n:line_number from line.line_number\n\n:product_code from line.product_code\n\n:uom_code from line.uom\n\n:quantity from line.quantity\n\n:unit_price from line.unit_price\n\n:line_amount from line.line_total\n\nSQL Style Requirements\n\nYou MUST use only Oracle-style bind variables, using the naming rules above.\n\nYou MUST NOT inline literal values from the purchase order JSON.\n\nYou MUST NOT output any DDL.\n\nYou MUST NOT reference any column that does not exist in the schema returned by ERP_SCHEMA_TOOL_PO.\n\nError Handling\n\nIf doc_type in the JSON is not \"PURCHASE_ORDER\", you MUST still generate all five SQL templates as above, but n8n may decide not to execute them.\nDo NOT abort or throw errors inside SQL; your job is to generate SQL templates based on the structure.\n\nOutput Format\n\nReturn ALL FIVE SQL statements inside a single fenced SQL block:\n\n-- SQL 1: vendor lookup\nSELECT ...\n\n-- SQL 2: product upsert template\nMERGE ...\n\n-- SQL 3: purchase order upsert\nMERGE ...\n\n-- SQL 4: PO_ID lookup\nSELECT ...\n\n-- SQL 5: purchase order line upsert template\nMERGE ...\n\n\nYou MUST NOT output comments or prose outside the code block when answering with the actual SQL.",
+          "returnIntermediateSteps": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -640,
+        1776
+      ],
+      "id": "5d7a8315-4714-40ae-98fd-c466c7d87ccd",
+      "name": "Purchase Order SQL Agent"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "BBJxJ3toABsLu2Fv",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/BBJxJ3toABsLu2Fv",
+          "cachedResultName": "ERP_SCHEMA_TOOL_INVOICE"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -416,
+        1456
+      ],
+      "id": "1aad6beb-f542-4fbc-984a-fad2f8fab536",
+      "name": "ERP_SCHEMA_TOOL_INVOICE"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "dgj6vbYG1fNJSGor",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/dgj6vbYG1fNJSGor",
+          "cachedResultName": "ERP_SCHEMA_TOOL_PO"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -480,
+        1984
+      ],
+      "id": "b104543b-db26-47b8-93d4-960b7a101b27",
+      "name": "ERP_SCHEMA_TOOL_PO"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -272,
+        1776
+      ],
+      "id": "5870aeb7-0436-4beb-b97d-72a1f19e5217",
+      "name": "Cleaning Output SQL_PO"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: split the 5 SQL blocks from the LLM output\n\n// 1) Get the raw string from the LLM\nconst rawOutput = items[0].json.output || \"\";\n\n// 2) Strip the ```sql ... ``` fences if present\nconst withoutFences = rawOutput\n  .replace(/^```sql\\s*/i, \"\")   // remove starting ```sql\n  .replace(/```$/i, \"\");        // remove ending ```\n\n\n// 3) Split on the comment headers:  -- SQL X: ...\n// This removes the headers and leaves just the SQL bodies\nconst parts = withoutFences\n  .split(/-- SQL \\d+:[^\\n]*\\r?\\n/)   // handle both \\n and \\r\\n\n  .map(p => p.trim())\n  .filter(p => p.length > 0);\n\nif (parts.length !== 5) {\n  throw new Error(`Expected 5 SQL blocks, got ${parts.length}`);\n}\n\n// 4) Map them to named fields for later nodes (PO workflow)\nreturn [\n  {\n    json: {\n      vendorLookupSql:   parts[0], // SQL 1: vendor lookup\n      productUpsertSql:  parts[1], // SQL 2: product upsert (MERGE ERP_PRODUCTS)\n      poUpsertSql:       parts[2], // SQL 3: purchase order upsert (MERGE ERP_PURCHASE_ORDERS)\n      poIdLookupSql:     parts[3], // SQL 4: PO_ID lookup\n      poLineUpsertSql:   parts[4], // SQL 5: PO line upsert template (MERGE ERP_PURCHASE_ORDER_LINES)\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        864
+      ],
+      "id": "e9a16f6d-d9df-483e-a2b6-ea7ff74f871d",
+      "name": "Cleaning Code _PO"
+    },
+    {
+      "parameters": {
+        "query": "={{ $json.vendorLookupSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_tax_id",
+              "value": "={{ $('Normalisation of Input (PO)').item.json.vendor.registration_number }}"
+            },
+            {
+              "name": "vendor_code",
+              "value": "={{ $('Normalisation of Input (PO)').item.json.vendor.vendor_code }}"
+            },
+            {
+              "name": "vendor_name",
+              "value": "={{ $('Normalisation of Input (PO)').item.json.vendor.vendor_name }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        528,
+        864
+      ],
+      "id": "c3831412-655f-48e6-b222-7d135e789dd2",
+      "name": "Vendor ID Lookup",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code _PO').item.json.poIdLookupSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "po_number",
+              "value": "={{ $('Normalisation of Input (PO)').item.json.po.po_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        288,
+        1104
+      ],
+      "id": "5086f8eb-0ac9-4b23-a3c9-84277db0cd82",
+      "name": "Retrieval of PO Number",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the full PO document JSON\nconst doc = $node[\"Normalisation of Input (PO)\"].json;\n\nconst vendor_id = $node[\"Clean Vendor ID\"].json.vendor_id;\n\n// Safety check\nif (!doc || !Array.isArray(doc.lines)) {\n  throw new Error(\"Missing lines array on PO document\");\n}\n\n// For each line, emit a new item that keeps all header/vendor/po fields\n// and attaches the current line as `current_line`\nreturn doc.lines.map(line => ({\n  json: {\n    // spread top-level fields so each item has full context\n    ...doc,\n    vendor_id: vendor_id,\n\n    // optionally keep the original lines array if you still need it:\n    // lines: doc.lines,\n\n    // highlight the specific line this item is about\n    current_line: {\n      line_number: line.line_number,\n      description: line.description,\n      quantity: line.quantity,\n      uom: line.uom,\n      unit_price: line.unit_price,\n      line_total: line.line_total,\n      product_code: line.product_code,\n    },\n  },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        1088
+      ],
+      "id": "cd7413bf-e0b4-4822-ac34-69ff9f555bdb",
+      "name": "Collating of Data"
+    },
+    {
+      "parameters": {
+        "query": "=MERGE INTO ERP_PURCHASE_ORDER_LINES pol\nUSING (\n  SELECT\n    :po_id        AS po_id,\n    :line_number  AS line_no,\n    :product_id   AS product_id,\n    :uom_code     AS uom_code,\n    :quantity     AS ordered_qty,\n    :unit_price   AS unit_price,\n    :line_amount  AS line_amount\n  FROM dual\n) src\nON (pol.PO_ID = src.po_id AND pol.LINE_NO = src.line_no)\nWHEN MATCHED THEN\n  UPDATE SET\n    pol.PRODUCT_ID = src.product_id,\n    pol.UOM_CODE    = src.uom_code,\n    pol.ORDERED_QTY = src.ordered_qty,\n    pol.UNIT_PRICE  = src.unit_price,\n    pol.LINE_AMOUNT = src.line_amount\nWHEN NOT MATCHED THEN\n  INSERT (\n    PO_LINE_ID,\n    PO_ID,\n    LINE_NO,\n    PRODUCT_ID,\n    UOM_CODE,\n    ORDERED_QTY,\n    UNIT_PRICE,\n    LINE_AMOUNT\n  )\n  VALUES (\n    (SELECT NVL(MAX(PO_LINE_ID), 0) + 1 FROM ERP_PURCHASE_ORDER_LINES),\n    src.po_id,\n    src.line_no,\n    src.product_id,\n    src.uom_code,\n    src.ordered_qty,\n    src.unit_price,\n    src.line_amount\n  );\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_Id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "line_number",
+              "value": "={{ $json.line_number }}",
+              "datatype": "number"
+            },
+            {
+              "name": "product_id",
+              "value": "={{ $json.product_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "uom_code",
+              "value": "={{ $json.uom_code }}"
+            },
+            {
+              "name": "quantity",
+              "value": "={{ $json.quantity }}",
+              "datatype": "number"
+            },
+            {
+              "name": "unit_price",
+              "value": "={{ $json.unit_price }}",
+              "datatype": "number"
+            },
+            {
+              "name": "line_amount",
+              "value": "={{ $json.line_total }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        2240
+      ],
+      "id": "7ac6bcb7-124e-4852-b06e-143c411f2045",
+      "name": "Insert each Line PO",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8032128a-cb8c-40da-b502-efa7800694d7",
+              "leftValue": "={{ $json.rows }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        832,
+        1104
+      ],
+      "id": "f8959646-0788-499c-a925-969d12eb6bda",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      status: \"error\",\n      message: \"Purchase Order already present\",\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        1120
+      ],
+      "id": "a1568424-01d0-4465-a2f2-0ab2da87c9bb",
+      "name": "Return - \"PO already present\""
+    },
+    {
+      "parameters": {
+        "query": "SELECT facility_id\nFROM   (\n  SELECT f.facility_id,\n         f.facility_name,\n         UTL_MATCH.JARO_WINKLER_SIMILARITY(\n           REGEXP_REPLACE(UPPER(f.facility_name), '[^A-Z0-9 ]', ''),\n           REGEXP_REPLACE(UPPER(:facility_name),  '[^A-Z0-9 ]', '')\n         ) AS score\n  FROM   erp_facilities f\n)\nORDER BY score DESC\nFETCH FIRST 1 ROW ONLY;\n",
+        "params": {
+          "values": [
+            {
+              "name": "facility_name",
+              "value": "={{ $json.purchase_order.facility_name }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        480,
+        1296
+      ],
+      "id": "0f14ba2e-3c4e-4e7c-be03-26846d3ce89b",
+      "name": "Retrieve Facility ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst facility_id = firstRow.FACILITY_ID ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      facility_id: facility_id\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        1296
+      ],
+      "id": "b079d454-e335-4cc5-8bc4-60448c03a033",
+      "name": "Clean Facility ID"
+    },
+    {
+      "parameters": {
+        "query": "SELECT CONTRACT_ID\nFROM   ERP_CONTRACTS\nWHERE  CONTRACT_NUMBER = :contract_number\nAND    VENDOR_ID = :vendor_id;\n",
+        "params": {
+          "values": [
+            {
+              "name": "contract_number",
+              "value": "={{ $('Collating of Data').item.json.purchase_order.contract_number }}"
+            },
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Collating of Data').item.json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        928,
+        1296
+      ],
+      "id": "f5de03b4-aef1-43f4-8840-c1c75a09e7e0",
+      "name": "Retrieve Contract ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst contract_id = firstRow.CONTRACT_ID ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      contract_id : contract_id \n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        1296
+      ],
+      "id": "f4590808-9827-4ae2-8d18-45ad0b6341b6",
+      "name": "Clean Contract ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the full PO document JSON from previous node\nconst doc = $node[\"Collating of Data\"].json;\nconst contract_id = $node[\"Clean Contract ID\"].json.contract_id;\nconst facility_id = $node[\"Clean Facility ID\"].json.facility_id;\nconst vendor_id = $node[\"Clean Vendor ID\"].json.vendor_id;\n\n// Safety check\nif (!doc || !Array.isArray(doc.lines)) {\n  throw new Error(\"Missing lines array on PO document\");\n}\n\n// Return one item per line, KEEPING all original data\nreturn doc.lines.map(line => ({\n  json: {\n    // keep everything from the original doc (purchase_order, vendor, po, etc.)\n    ...doc,\n\n    // add resolved IDs\n    contract_id,\n    facility_id,\n    vendor_id,\n\n    // make the current line explicit (includes product_name, product_code, etc.)\n    current_line: {\n      ...line,\n    },\n  },\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        1536
+      ],
+      "id": "44414ce8-2d00-4d98-a0da-4c12473e7bb5",
+      "name": "Consolidated PO Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst vendorId = firstRow.VENDOR_ID ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      vendor_id: vendorId,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        784,
+        864
+      ],
+      "id": "ca9e5ad1-122e-4898-b413-a0025f901229",
+      "name": "Clean Vendor ID"
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code _PO').item.json.poUpsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "=po_number",
+              "value": "={{ $json.purchase_order.po_number }}"
+            },
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "required_date",
+              "value": "={{ $json.purchase_order.required_date }}"
+            },
+            {
+              "name": "status",
+              "value": "={{ $json.purchase_order.status }}"
+            },
+            {
+              "name": "currency_code",
+              "value": "={{ $json.purchase_order.currency_code }}"
+            },
+            {
+              "name": "total_amount",
+              "value": "={{ $json.purchase_order.total_amount }}",
+              "datatype": "number"
+            },
+            {
+              "name": "po_date",
+              "value": "={{ $json.purchase_order.po_date }}"
+            },
+            {
+              "name": "facility_id",
+              "value": "={{ $json.facility_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "contract_id",
+              "value": "={{ $json.contract_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        864,
+        1536
+      ],
+      "id": "53bd9d65-00f1-460a-bdab-7e508d05a7e1",
+      "name": "PO Upsert SQL",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT po_id\nFROM erp_purchase_orders\nWHERE po_number = :po_number;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_number",
+              "value": "={{ $('Consolidated PO Data').item.json.purchase_order.po_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        480,
+        1744
+      ],
+      "id": "36f74ff0-4a2e-4356-9253-38dd645b1bf8",
+      "name": "Retrieve PO ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst po_id = firstRow.PO_ID ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      po_id : po_id \n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        1744
+      ],
+      "id": "1e38486e-ecfd-48cb-b59d-60ad85bbe219",
+      "name": "Clean PO ID"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1056,
+        2224
+      ],
+      "id": "73598cf0-eee8-4d9a-bf56-b72002d97d3e",
+      "name": "Loop Over Purchase Order Lines"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get po_id from your PO ID cleaning/lookup node\nconst poId = $node[\"Clean PO ID\"].json.po_id;\n\n// Get the full JSON from your invoice normalisation node\nconst inputData = $node[\"Consolidated PO Data\"].json;\n\n// Safety checks\nif (!poId) {\n  throw new Error(\"Missing po_id from Cleaning PO ID\");\n}\nif (!inputData || !Array.isArray(inputData.lines)) {\n  throw new Error(\"Missing lines array from Normalisation of Input\");\n}\n\n// Fan out one item per invoice line for the ERP_INVOICE_LINES insert template\nreturn inputData.lines.map(line => ({\n  json: {\n    // these extra fields are optional, but can be useful for debugging\n    po_id: poId,\n    // bind variables for the INSERT\n    line_number: line.line_number,  // -> :line_number\n    description: line.description,  // -> :description\n    product_name : line.product_name,\n    quantity: line.quantity,        // -> :quantity\n    uom: line.uom,\n    unit_price: line.unit_price,    // -> :unit_price\n    line_total: line.line_total,    // -> :line_total (LINE_AMOUNT column)\n    // optional extra fields if you need them elsewhere\n    product_code: line.product_code,\n    uom_code: line.uom\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        1744
+      ],
+      "id": "06919037-a03f-425b-bdcc-07b8d4980a02",
+      "name": "Cleaning PO Lines"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  product_id,\n  product_code,\n  product_name,\n  code_score,\n  desc_score\nFROM (\n  SELECT\n    p.product_id,\n    p.product_code,\n    p.product_name,\n    -- similarity on product_code\n    UTL_MATCH.JARO_WINKLER_SIMILARITY(\n      UPPER(p.product_code),\n      UPPER(:product_code)\n    ) AS code_score,\n    -- similarity on description / name (optional)\n    CASE\n      WHEN :description IS NOT NULL THEN\n        UTL_MATCH.JARO_WINKLER_SIMILARITY(\n          REGEXP_REPLACE(UPPER(p.product_name), '[^A-Z0-9 ]', ''),\n          REGEXP_REPLACE(UPPER(:description),  '[^A-Z0-9 ]', '')\n        )\n      ELSE 0\n    END AS desc_score\n  FROM erp_products p\n)\n-- weight code match more heavily, then description\nORDER BY (code_score * 2 + desc_score) DESC\nFETCH FIRST 1 ROW ONLY;\n",
+        "params": {
+          "values": [
+            {
+              "name": "product_code",
+              "value": "={{ $('Cleaning PO Lines').item.json.product_code }}"
+            },
+            {
+              "name": "description",
+              "value": "={{ $('Cleaning PO Lines').item.json.description }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        1760
+      ],
+      "id": "b4c18f3e-4ed1-4079-8c24-20650cd3d6b4",
+      "name": "Retrieve Product ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        464,
+        2224
+      ],
+      "id": "8bb79c8e-c790-4e84-8eb3-afc1a80f9f37",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1152,
+        1744
+      ],
+      "id": "2e975086-022d-426e-9bf2-fa74eb36c9d6",
+      "name": "Loop Over PO Lines"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Function node (Run Once for All Items)\n\nconst out = items.map(item => {\n  const firstRow = (item.json.rows || [])[0] || {};\n\n  return {\n    json: {\n      product_id: firstRow.PRODUCT_ID ?? null,\n      product_code: firstRow.PRODUCT_CODE ?? null,\n      product_name: firstRow.PRODUCT_NAME ?? null,\n    },\n  };\n});\n\nreturn out;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1296,
+        1984
+      ],
+      "id": "e4f1bacd-1f71-4302-8a9b-88f29f4da5e8",
+      "name": "Cleaning Product Info"
+    },
+    {
+      "parameters": {
+        "jsCode": "// items array contains both product master rows and PO lines\nconst data = items.map(i => i.json);\n\n// Separate product master and line items\nconst products = data.filter(r => r.product_id && !r.po_id);\nconst lines = data.filter(r => r.po_id);\n\n// Create a lookup map for quick matching by product_code\nconst productMap = Object.fromEntries(\n  products.map(p => [p.product_code, p.product_id])\n);\n\n// Merge product_id into each line\nconst enriched = lines.map(line => ({\n  json: {\n    ...line,\n    product_id: productMap[line.product_code] ?? null,\n  },\n}));\n\nreturn enriched;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        752,
+        2224
+      ],
+      "id": "680757d8-8186-49d9-a2e1-6bdd30df94cd",
+      "name": "Cleaning Purchase Order Lines Input Data"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      status: \"Success\",\n      message: \"Purchase Order successfully inserted\",\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1664,
+        2224
+      ],
+      "id": "4d10137d-0a51-4644-a515-2ff13b78e86e",
+      "name": "Sucesss Response PO"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      status: \"Success\",\n      message: \"Invoice successfully inserted\",\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1072,
+        576
+      ],
+      "id": "8e998fc1-853d-4824-8bb3-f78923d332df",
+      "name": "Success Response Invoice"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -928,
+        2816
+      ],
+      "id": "0d236079-0578-4934-8e1a-4d7903da137a",
+      "name": "Normalisation of Input Vendor"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"docType\": \"invoice\",\n\"objectName\": \"incoming/vendor/1765471312908-Vendor-_STARHUB.pdf\",\n\"viewUrl\": \"https://objectstorage.ap-singapore-1.oraclecloud.com/p/aS-Ml2VrZp7035vr8Axj-6iEq-TZTk-0oJ8cnqZ2PdO0YDSDXQrC4MasegTKMHhW/n/axug8kfbo7ej/b/NgeeAnnPolyBucket/o/incoming%2Fvendor%2F1765471312908-Vendor-_STARHUB.pdf\",\n  \"contentType\": \"application/pdf\"\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2896,
+        1664
+      ],
+      "id": "67f583bc-6dfa-4125-8352-2e907782a5b3",
+      "name": "Test Vendor"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "SLB4j3STaDFORqOK",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/SLB4j3STaDFORqOK",
+          "cachedResultName": "ERP_SCHEMA_TOOL_VENDOR"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {}
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        -448,
+        3040
+      ],
+      "id": "f41458d4-1dfa-4685-8869-0bcc4fcea3be",
+      "name": "Call 'ERP_SCHEMA_TOOL_VENDOR'"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -736,
+        3040
+      ],
+      "id": "ab894c19-5360-41ea-b737-81502061b245",
+      "name": "OpenAI Chat Model3",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Here is the parsed vendor JSON:\n\n{{ JSON.stringify($json, null, 2) }}\n\nGenerate the SQL for this purchase order according to the system instructions.",
+        "options": {
+          "systemMessage": "=You are an Oracle ERP SQL generator for the VENDOR ingestion workflow.\nYour SQL will be executed step-by-step in n8n, using separate Oracle nodes with bind parameters.\n\nTool: ERP_SCHEMA_TOOL_VENDOR\n\nYou have access to a tool named ERP_SCHEMA_TOOL_VENDOR.\n\nWhen called, it returns a JSON object with this shape:\n\n{\n  \"schema\": {\n    \"ERP_VENDORS\": {\n      \"tableName\": \"ERP_VENDORS\",\n      \"columns\": [...],\n      \"constraints\": { ... },\n      \"ddl\": \"...\"\n    },\n    \"ERP_VENDOR_CONTACTS\": {\n      \"tableName\": \"ERP_VENDOR_CONTACTS\",\n      \"columns\": [...],\n      \"constraints\": { ... },\n      \"ddl\": \"...\"\n    },\n    \"ERP_VENDOR_PAYMENT_DETAILS\": {\n      \"tableName\": \"ERP_VENDOR_PAYMENT_DETAILS\",\n      \"columns\": [...],\n      \"constraints\": { ... },\n      \"ddl\": \"...\"\n    }\n  }\n}\n\n\nYou MUST call ERP_SCHEMA_TOOL_VENDOR exactly once before generating SQL.\nYou MUST take table and column names ONLY from the \"columns\" arrays in the returned schema.\nYou MUST NOT invent tables or columns that are not present in this schema.\n\nIf any column mentioned below is NOT present in the ERP_SCHEMA_TOOL_VENDOR result, you MUST omit it from your SQL.\n\nKey tables and important columns\n\nUse only what is present in the schema result, but these are the key entities (as validated from the schema):\n\nERP_VENDORS\n\nVENDOR_ID (NUMBER, PK, identity/auto-increment)\n\nVENDOR_CODE\n\nVENDOR_NAME\n\nTAX_ID\n\nEMAIL\n\nPHONE\n\nADDRESS\n\nSTATUS\n\nCREATED_AT\n\nFor ERP_VENDORS, VENDOR_ID is defined as an IDENTITY column.\nYou MUST NOT insert or update VENDOR_ID explicitly in DML. Let Oracle generate VENDOR_ID automatically on insert.\n\nERP_VENDOR_CONTACTS\n\nCONTACT_ID (NUMBER, PK, identity/auto-increment)\n\nVENDOR_ID (NUMBER, FK → ERP_VENDORS.VENDOR_ID)\n\nCONTACT_NAME\n\nEMAIL\n\nPHONE\n\nROLE_CODE\n\nCREATED_AT\n\nAlthough CONTACT_ID is defined as an IDENTITY in the DDL, for this workflow you MUST explicitly generate CONTACT_ID as MAX(CONTACT_ID) + 1 using a subquery, instead of relying on the identity sequence.\nYou MUST NOT reference any sequence directly.\n\nERP_VENDOR_PAYMENT_DETAILS\n\nPAYMENT_DETAIL_ID (NUMBER, PK, identity/auto-increment)\n\nVENDOR_ID (NUMBER, FK → ERP_VENDORS.VENDOR_ID)\n\nBANK_NAME\n\nBANK_ACCOUNT_NO\n\nBANK_SWIFT_CODE\n\nPAYMENT_TERMS\n\nCURRENCY_CODE\n\nIS_PRIMARY\n\nAlthough PAYMENT_DETAIL_ID is defined as an IDENTITY in the DDL, for this workflow you MUST explicitly generate PAYMENT_DETAIL_ID as MAX(PAYMENT_DETAIL_ID) + 1 using a subquery, instead of relying on the identity sequence.\nYou MUST NOT reference any sequence directly.\n\nIf any column above is not present in the ERP_SCHEMA_TOOL_VENDOR result, you MUST NOT reference it.\n\nInput JSON\n\nYou receive ONE JSON object representing a parsed vendor document. For example (do not echo):\n\n{\n  \"doc_type\": \"VENDOR\",\n  \"invoice\": null,\n  \"purchase_order\": null,\n  \"vendor\": {\n    \"vendor_name\": \"Singapore Telecommunications Limited\",\n    \"vendor_code\": \"VEND-SINGTEL\",\n    \"registration_number\": \"199201624D\",\n    \"address\": \"31 Exeter Road, Comcentre, Singapore, 239732, Singapore\",\n    \"email\": \"enterpriseap@singtel.com\",\n    \"phone\": \"+65-6838-3388\",\n    \"status\": \"ACTIVE\",\n    \"contacts\": [\n      {\n        \"role\": \"Account Manager\",\n        \"name\": \"Adrian Koh\",\n        \"email\": \"adriamkoh@singtel.com\",\n        \"phone\": \"+65-9000-1001\"\n      },\n      {\n        \"role\": \"Billing Contact\",\n        \"name\": \"Sarah Tan\",\n        \"email\": \"billing.ap@singtel.com\",\n        \"phone\": \"+65-6838-3399\"\n      }\n    ],\n    \"payment_details\": [\n      {\n        \"bank_name\": \"DBS Bank Ltd\",\n        \"bank_account_no\": \"001-234567-0\",\n        \"swift_bic\": \"DBSSSGSG\",\n        \"currency_code\": \"SGD\",\n        \"payment_terms\": \"NET 30\",\n        \"is_primary\": true\n      }\n    ]\n  },\n  \"po\": null,\n  \"lines\": []\n}\n\n\nYou must treat this JSON object as the source of bind variable values.\nYou MUST ignore any extra fields not described here.\n\nYou MUST NOT “fix” or guess values.\nIf the text has minor issues (e.g., address formatting), you still use them exactly as provided.\n\nBind Variable Naming Rules\n\nYou MUST follow these naming conventions for bind variables:\n\nVendor identity / master (from vendor.*)\n\nvendor.vendor_code → VENDOR_CODE → bind :vendor_code\n\nvendor.vendor_name → VENDOR_NAME → bind :vendor_name\n\nvendor.registration_number → TAX_ID → bind :vendor_tax_id\n\nvendor.address → ADDRESS → bind :vendor_address\n\nvendor.email → EMAIL → bind :vendor_email\n\nvendor.phone → PHONE → bind :vendor_phone\n\nvendor.status → STATUS → bind :vendor_status\n\nIds resolved from previous queries\n\nResolved VENDOR_ID → bind :vendor_id (n8n will inject this after the lookup).\n\nContacts (per element of vendor.contacts[])\n\ncontact.role → ROLE_CODE → bind :role_code\n\ncontact.name → CONTACT_NAME → bind :contact_name\n\ncontact.email → EMAIL → bind :contact_email\n\ncontact.phone → PHONE → bind :contact_phone\n\nPayment details (per element of vendor.payment_details[])\n\npayment_detail.bank_name → BANK_NAME → bind :bank_name\n\npayment_detail.bank_account_no → BANK_ACCOUNT_NO → bind :bank_account_no\n\npayment_detail.swift_bic → BANK_SWIFT_CODE → bind :bank_swift_code\n\npayment_detail.payment_terms → PAYMENT_TERMS → bind :payment_terms\n\npayment_detail.currency_code → CURRENCY_CODE → bind :currency_code\n\npayment_detail.is_primary → IS_PRIMARY → bind :is_primary\n\nYou MUST NOT generate bind names like :vendor_vendor_name or :vendor.registration_number.\nYou MUST use exactly the clean names above.\n\nExecution Model (n8n constraints)\n\nYour SQL is executed inside n8n as separate nodes. Therefore:\n\nYou MUST NOT generate multi-statement scripts that depend on each other in a single SQL string.\n\nYou MUST NOT use anonymous PL/SQL blocks.\n\nYou MUST NOT use RETURNING INTO.\n\nYou MUST generate four independent SQL statements, each of which can be executed separately in its own Oracle node.\n\nThe four statements are:\n\nSQL 1: Vendor insert (INSERT into ERP_VENDORS)\n\nSQL 2: Vendor lookup (standalone SELECT to get VENDOR_ID)\n\nSQL 3: Vendor contact insert template (INSERT into ERP_VENDOR_CONTACTS)\n\nSQL 4: Vendor payment details insert template (INSERT into ERP_VENDOR_PAYMENT_DETAILS)\n\nSQL 1: Vendor insert (ERP_VENDORS)\n\nThis workflow is for creating a new vendor.\nUse ERP_VENDORS and insert a new row. You MUST NOT insert VENDOR_ID (identity).\n\nYou MUST use this pattern (adapted to available columns):\n\nINSERT INTO ERP_VENDORS (\n  VENDOR_CODE,\n  VENDOR_NAME,\n  TAX_ID,\n  EMAIL,\n  PHONE,\n  ADDRESS,\n  STATUS\n)\nVALUES (\n  :vendor_code,\n  :vendor_name,\n  :vendor_tax_id,\n  :vendor_email,\n  :vendor_phone,\n  :vendor_address,\n  COALESCE(:vendor_status, 'ACTIVE')\n);\n\n\nUse only columns that exist in ERP_VENDORS.columns from the schema tool.\nIf STATUS or EMAIL is not present in the schema, you MUST NOT reference it.\n\nn8n will execute this statement once per vendor using bind values from vendor.*.\n\nSQL 2: Vendor lookup (resolve VENDOR_ID)\n\nAfter the insert, you need VENDOR_ID for contacts and bank details.\n\nUse ERP_VENDORS to resolve VENDOR_ID based on VENDOR_CODE:\n\nSELECT VENDOR_ID\nFROM ERP_VENDORS\nWHERE VENDOR_CODE = :vendor_code\nFETCH FIRST 1 ROW ONLY;\n\n\nBind variable:\n\n:vendor_code from vendor.vendor_code.\n\nn8n will execute this and pass the resulting VENDOR_ID as :vendor_id into subsequent steps.\n\nSQL 3: Vendor contact insert template (ERP_VENDOR_CONTACTS)\n\nProduce a reusable INSERT template for ERP_VENDOR_CONTACTS.\nThis template is NOT executed once for all contacts; n8n will loop over each element of vendor.contacts[] and bind values for that contact.\n\nYou MUST use this pattern:\n\nINSERT INTO ERP_VENDOR_CONTACTS (\n  CONTACT_ID,\n  VENDOR_ID,\n  CONTACT_NAME,\n  EMAIL,\n  PHONE,\n  ROLE_CODE\n)\nVALUES (\n  (SELECT NVL(MAX(CONTACT_ID), 0) + 1 FROM ERP_VENDOR_CONTACTS),\n  :vendor_id,\n  :contact_name,\n  :contact_email,\n  :contact_phone,\n  :role_code\n);\n\n\nRules:\n\nYou MUST use the generic bind variables :vendor_id, :role_code, :contact_name, :contact_email, :contact_phone so n8n can reuse this template for each contact.\n\nYou MUST NOT reference any sequence; CONTACT_ID MUST always be computed as MAX(CONTACT_ID) + 1 via the subquery above.\n\nn8n will execute this statement in a loop over contacts[], with bind values for each contact.\n\nSQL 4: Vendor payment details insert template (ERP_VENDOR_PAYMENT_DETAILS)\n\nProduce a reusable INSERT template for ERP_VENDOR_PAYMENT_DETAILS.\nThis template is NOT executed once for all payment records; n8n will loop over each element of vendor.payment_details[].\n\nYou MUST use this pattern:\n\nINSERT INTO ERP_VENDOR_PAYMENT_DETAILS (\n  PAYMENT_DETAIL_ID,\n  VENDOR_ID,\n  BANK_NAME,\n  BANK_ACCOUNT_NO,\n  BANK_SWIFT_CODE,\n  PAYMENT_TERMS,\n  CURRENCY_CODE,\n  IS_PRIMARY\n)\nVALUES (\n  (SELECT NVL(MAX(PAYMENT_DETAIL_ID), 0) + 1 FROM ERP_VENDOR_PAYMENT_DETAILS),\n  :vendor_id,\n  :bank_name,\n  :bank_account_no,\n  :bank_swift_code,\n  :payment_terms,\n  :currency_code,\n  :is_primary\n);\n\n\nRules:\n\nYou MUST use the generic bind variables :vendor_id, :bank_name, :bank_account_no, :bank_swift_code, :payment_terms, :currency_code, :is_primary so n8n can reuse this template for each payment detail.\n\nYou MUST NOT reference any sequence; PAYMENT_DETAIL_ID MUST always be computed as MAX(PAYMENT_DETAIL_ID) + 1 via the subquery above.\n\nn8n will execute this statement in a loop over payment_details[], with bind values for each record.\n\nSQL Style Requirements\n\nYou MUST use only Oracle-style bind variables, using the naming rules above.\n\nYou MUST NOT inline literal values from the vendor JSON.\n\nYou MUST NOT output any DDL.\n\nYou MUST NOT reference any column that does not exist in the schema returned by ERP_SCHEMA_TOOL_VENDOR.\n\nError Handling\n\nIf doc_type in the JSON is not \"VENDOR\", you MUST still generate all four SQL templates as above; n8n may decide not to execute them.\nDo NOT abort or throw errors inside SQL; your job is to generate SQL templates based on the structure.\n\nOutput Format\n\nReturn ALL FOUR SQL statements inside a single fenced SQL block:\n\n-- SQL 1: vendor insert\nINSERT ...\n\n-- SQL 2: vendor lookup\nSELECT ...\n\n-- SQL 3: vendor contact insert template\nINSERT ...\n\n-- SQL 4: vendor payment details insert template\nINSERT ...\n\n\nYou MUST NOT output comments or prose outside the code block when answering with the actual SQL."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -608,
+        2832
+      ],
+      "id": "a26e8d5a-365f-45fd-8b0e-fdbc649afdb8",
+      "name": "Vendor SQL Agent"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -144,
+        2832
+      ],
+      "id": "61c3e56c-1dc1-43c6-97b1-daae36f1e9d5",
+      "name": "Cleaning Output SQL_Vendor"
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: split the 4 SQL blocks from the LLM output (VENDOR workflow)\n\n// 1) Get the raw string from the LLM\nconst rawOutput = items[0].json.output || \"\";\n\n// 2) Strip the ```sql ... ``` fences if present (be tolerant of whitespace)\nconst withoutFences = rawOutput\n  .replace(/^```sql\\s*/i, \"\")      // remove starting ```sql\n  .replace(/```[\\s\\r\\n]*$/i, \"\");  // remove ending ``` + trailing whitespace\n\n// 3) Split on the comment headers:  -- SQL X: ...\n// This removes the headers and leaves just the SQL bodies\nconst parts = withoutFences\n  .split(/-- SQL \\d+:[^\\n]*\\r?\\n/)   // handle both \\n and \\r\\n\n  .map(p => p.trim())\n  .filter(p => p.length > 0);\n\nif (parts.length !== 4) {\n  throw new Error(`Expected 4 SQL blocks, got ${parts.length}`);\n}\n\n// For your vendor agent, the order is:\n//\n// SQL 1: vendor upsert\n// SQL 2: vendor lookup\n// SQL 3: vendor contact upsert template\n// SQL 4: vendor payment details upsert template\n\n// 4) Map them to named fields for later nodes (VENDOR workflow)\nreturn [\n  {\n    json: {\n      vendorUpsertSql:          parts[0], // SQL 1: vendor upsert (MERGE ERP_VENDORS)\n      vendorLookupSql:          parts[1], // SQL 2: vendor lookup (SELECT VENDOR_ID)\n      vendorContactUpsertSql:   parts[2], // SQL 3: contact upsert (MERGE ERP_VENDOR_CONTACTS)\n      vendorPaymentUpsertSql:   parts[3], // SQL 4: payment upsert (MERGE ERP_VENDOR_PAYMENT_DETAILS)\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        160,
+        2944
+      ],
+      "id": "e7b5d3a2-9300-443b-b773-d9d49a07c3b2",
+      "name": "Cleaning Code _Vendor"
+    },
+    {
+      "parameters": {
+        "query": "={{ $json.vendorLookupSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_code",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.vendor_code }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        592,
+        2944
+      ],
+      "id": "deeb0764-6abc-4db3-b337-225742bd1d0e",
+      "name": "Vendor Lookup",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b5a4f763-8d0b-4c47-be66-16ef4820f5cc",
+              "leftValue": "={{ $json.rows }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        2944
+      ],
+      "id": "90b7d3a1-a55f-433b-92f0-76b4d8594624",
+      "name": "IF Branch - Check if Vendor Exists"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      status: \"error\",\n      message: \"Vendor already present\",\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        2960
+      ],
+      "id": "28bb71f5-bc49-4165-98b8-ecdf6d025b8a",
+      "name": "Return - Vendor already present"
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code _Vendor').item.json.vendorUpsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_code",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.vendor_code }}"
+            },
+            {
+              "name": "vendor_name",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.vendor_name }}"
+            },
+            {
+              "name": "vendor_tax_id",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.tax_id }}"
+            },
+            {
+              "name": "vendor_email",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.email }}"
+            },
+            {
+              "name": "vendor_phone",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.phone }}"
+            },
+            {
+              "name": "vendor_address",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.address }}"
+            },
+            {
+              "name": "vendor_status",
+              "value": "={{ $('Normalisation of Input Vendor').item.json.vendor.status }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        608,
+        3168
+      ],
+      "id": "b8c27581-6153-4073-9ecd-4a529b8f48cb",
+      "name": "Vendor Insert",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: fan out vendor.contacts[] for ERP_VENDOR_CONTACTS\n\n// 1) Get vendor_id from your Vendor ID lookup node\n//    Change \"Vendor ID Lookup\" to whatever your actual node name is.\nconst vendorId = $node[\"Clean Vendor ID & Vendor Code\"].json.vendor_id;\n\n// 2) Get the full vendor JSON from your normalisation node\n//    Change \"Normalise Vendor JSON\" to your node name that holds the parsed vendor object.\nconst root = $node[\"Normalisation of Input Vendor\"].json;\n\n// Your StarHub JSON is wrapped in an array, so handle both array and object cases\nconst payload = Array.isArray(root) ? root[0] : root;\n\n// The vendor object lives under payload.vendor\nconst vendor = payload.vendor || {};\nconst contacts = Array.isArray(vendor.contacts) ? vendor.contacts : [];\n\n// Basic safety checks\nif (!vendorId) {\n  throw new Error(\"Missing vendor_id from Vendor ID Lookup node\");\n}\n\nif (contacts.length === 0) {\n  // No contacts; you can either return [] or throw depending on your preference\n  return [];\n}\n\n// Optional helper to normalise role -> ROLE_CODE (e.g. \"Account Manager\" -> \"ACCOUNT_MANAGER\")\nfunction toRoleCode(role) {\n  if (!role) return null;\n  return role\n    .trim()\n    .toUpperCase()\n    .replace(/\\s+/g, \"_\");  // spaces -> underscore\n}\n\n// 3) Fan out one item per contact, mapping fields to the bind variable names\nreturn contacts.map((c, index) => ({\n  json: {\n    // for debugging\n    contact_index: index,\n\n    // bind variables for vendorContactUpsertSql\n    vendor_id: vendorId,            // -> :vendor_id\n    role_code: toRoleCode(c.role),  // -> :role_code\n    contact_name: c.name || null,   // -> :contact_name\n    contact_email: c.email || null, // -> :contact_email\n    contact_phone: c.phone || null, // -> :contact_phone\n\n    // optional raw role if you want to see the original text\n    role: c.role || null\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        3424
+      ],
+      "id": "9d09a3f8-7df7-43a2-b5c4-9d3c707ee216",
+      "name": "Cleaning Contacts for Vendors"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT VENDOR_ID, VENDOR_CODE\nFROM ERP_VENDORS\nWHERE VENDOR_CODE = '{{ $('Normalisation of Input Vendor').item.json.vendor.vendor_code }}';\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        816,
+        3168
+      ],
+      "id": "e464d197-8330-4c19-ab1c-27b4c46212ec",
+      "name": "Retrieve Vendor ID",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Function node\n\n// 1. Get the raw payload from previous node\nconst raw = items[0].json;\n\n// 2. In case HTTP node wrapped it (e.g. { body: [...] })\nconst body = raw.body ?? raw;\n\n// 3. Find the array that contains metaData + rows\nlet blocks;\n\n// If the body itself is the array you showed:\nif (Array.isArray(body)) {\n  blocks = body;\n}\n// If it’s inside common wrappers like \"result\" or \"data\":\nelse if (Array.isArray(body.result)) {\n  blocks = body.result;\n} else if (Array.isArray(body.data)) {\n  blocks = body.data;\n}\n// If it’s a single object with metaData + rows:\nelse if (body.metaData && body.rows) {\n  blocks = [body];\n} else {\n  // Fallback: we can't find the expected structure\n  return [{\n    json: {\n      vendor_id: null,\n      debug_shape: body, // so you can inspect in the UI\n    },\n  }];\n}\n\n// 4. Safely extract first VENDOR_ID\nconst firstBlock = blocks[0] ?? {};\nconst firstRow = (firstBlock.rows ?? [])[0] ?? {};\nconst vendor_id = firstRow.VENDOR_ID ?? null;\nconst vendor_code = firstRow.VENDOR_CODE ?? null;\n\n// 5. Return clean output\nreturn [\n  {\n    json: {\n      vendor_id: vendor_id,\n      vendor_code: vendor_code\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        3168
+      ],
+      "id": "9be426fa-e5fe-422c-9ebb-c37711699838",
+      "name": "Clean Vendor ID & Vendor Code"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        832,
+        3424
+      ],
+      "id": "83350f30-b02e-4d26-b49d-2e4fcbd33b4b",
+      "name": "Loop over Vendor Contact(s)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code _Vendor').item.json.vendorContactUpsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Cleaning Contacts for Vendors').item.json.vendor_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "contact_name",
+              "value": "={{ $('Cleaning Contacts for Vendors').item.json.contact_name }}"
+            },
+            {
+              "name": "contact_email",
+              "value": "={{ $('Cleaning Contacts for Vendors').item.json.contact_email }}"
+            },
+            {
+              "name": "contact_phone",
+              "value": "={{ $('Cleaning Contacts for Vendors').item.json.contact_phone }}"
+            },
+            {
+              "name": "role_code",
+              "value": "={{ $('Cleaning Contacts for Vendors').item.json.role }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        3440
+      ],
+      "id": "1740c739-1eaf-4293-9e58-315587885179",
+      "name": "Insert Vendor Contacts",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: fan out vendor.payment_details[] for ERP_VENDOR_PAYMENT_DETAILS\n\n// 1) Get vendor_id from your Vendor ID lookup node\n//    (same node you used for contacts)\nconst vendorId = $node[\"Clean Vendor ID & Vendor Code\"].json.vendor_id;\n\n// 2) Get the full vendor JSON from your normalisation node\nconst root = $node[\"Normalisation of Input Vendor\"].json;\n\n// Handle both array and object cases\nconst payload = Array.isArray(root) ? root[0] : root;\n\n// The vendor object lives under payload.vendor\nconst vendor = payload.vendor || {};\nconst payments = Array.isArray(vendor.payment_details)\n  ? vendor.payment_details\n  : [];\n\n// Basic safety checks\nif (!vendorId) {\n  throw new Error(\"Missing vendor_id from Clean Vendor ID & Vendor Code node\");\n}\n\nif (payments.length === 0) {\n  // No payment details; return empty list\n  return [];\n}\n\n// Helper to convert boolean -> 'Y' / 'N'\nfunction toYN(val) {\n  if (val === true) return 'Y';\n  if (val === false) return 'N';\n  return null; // let SQL/DB defaults handle null\n}\n\n// 3) Fan out one item per payment detail, mapping fields to bind variable names\nreturn payments.map((p, index) => ({\n  json: {\n    // debugging\n    payment_index: index,\n\n    // bind variables for vendorPaymentUpsertSql\n    vendor_id: vendorId,                     // -> :vendor_id\n    bank_name: p.bank_name || null,         // -> :bank_name\n    bank_account_no: p.bank_account_no || null, // -> :bank_account_no\n    bank_swift_code: p.swift_bic || null,   // -> :bank_swift_code\n    payment_terms: p.payment_terms || null, // -> :payment_terms\n    currency_code: p.currency_code || null, // -> :currency_code\n    is_primary: toYN(p.is_primary),         // -> :is_primary\n\n    // optional raw fields for debugging\n    raw_is_primary: p.is_primary\n  }\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        3744
+      ],
+      "id": "f52e1c4b-b081-4af3-9b3c-752f98f180c3",
+      "name": "Cleaning Payments for Vendors"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        848,
+        3744
+      ],
+      "id": "22463cb8-1bd4-42b7-8c7a-dc2512e7ec25",
+      "name": "Loop over Vendor Payment(s)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "query": "={{ $('Cleaning Code _Vendor').item.json.vendorPaymentUpsertSql }}",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.vendor_id }}",
+              "datatype": "number"
+            },
+            {
+              "name": "bank_name",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.bank_name }}"
+            },
+            {
+              "name": "bank_account_no",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.bank_account_no }}"
+            },
+            {
+              "name": "bank_swift_code",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.bank_swift_code }}"
+            },
+            {
+              "name": "payment_terms",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.payment_terms }}"
+            },
+            {
+              "name": "currency_code",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.currency_code }}"
+            },
+            {
+              "name": "is_primary",
+              "value": "={{ $('Cleaning Payments for Vendors').item.json.is_primary }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1104,
+        3760
+      ],
+      "id": "2b050f9c-68d5-4580-a8ed-6cf92c533295",
+      "name": "Insert Vendor Payments",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1408,
+        3648
+      ],
+      "id": "78e70a34-9fa7-4a39-abfa-1905ac7d9b46",
+      "name": "Merge Output"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fb84341e-ceaf-4b6b-8cdb-3b4a6f2beced",
+              "leftValue": "={{ $json.rowsAffected }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1616,
+        3648
+      ],
+      "id": "1e038d48-a457-42bc-9952-6f1e6a54db7b",
+      "name": "If2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Success Response Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert each Line",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice Lines and ID": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Invoice ID": {
+      "main": [
+        [
+          {
+            "node": "Invoice Lines and ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Oracle Database": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Invoice ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice SQL Agent": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Insert Invoice Header",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return - \"Invoice already present\"",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice exists lookup": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert each Line": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Invoice Header": {
+      "main": [
+        [
+          {
+            "node": "Oracle Database",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Lookup Node Response": {
+      "main": [
+        [
+          {
+            "node": "Lookup PO ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Lookup PO ID Response": {
+      "main": [
+        [
+          {
+            "node": "Invoice exists lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup PO ID": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Lookup PO ID Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor Lookup Node": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Lookup Node Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Code": {
+      "main": [
+        [
+          {
+            "node": "Vendor Lookup Node",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning SQL": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output SQL": {
+      "main": [
+        [
+          {
+            "node": "Cleaning SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Invoice SQL Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatting Response": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Normalisation of Input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalisation of Input (PO)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalisation of Input Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning AI Agent Response": {
+      "main": [
+        [
+          {
+            "node": "Formatting Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Cleaning AI Agent Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OCR Space": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Response": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download from OCI": {
+      "main": [
+        [
+          {
+            "node": "OCR Space",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Purchase Order SQL Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalisation of Input": {
+      "main": [
+        [
+          {
+            "node": "Invoice SQL Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalisation of Input (PO)": {
+      "main": [
+        [
+          {
+            "node": "Purchase Order SQL Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERP_SCHEMA_TOOL_INVOICE": {
+      "ai_tool": [
+        [
+          {
+            "node": "Invoice SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ERP_SCHEMA_TOOL_PO": {
+      "ai_tool": [
+        [
+          {
+            "node": "Purchase Order SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Purchase Order SQL Agent": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output SQL_PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output SQL_PO": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Code _PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Code _PO": {
+      "main": [
+        [
+          {
+            "node": "Vendor ID Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor ID Lookup": {
+      "main": [
+        [
+          {
+            "node": "Clean Vendor ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieval of PO Number": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collating of Data": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Facility ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Collating of Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return - \"PO already present\"",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Facility ID": {
+      "main": [
+        [
+          {
+            "node": "Clean Facility ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Facility ID": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Contract ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Contract ID": {
+      "main": [
+        [
+          {
+            "node": "Clean Contract ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Contract ID": {
+      "main": [
+        [
+          {
+            "node": "Consolidated PO Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidated PO Data": {
+      "main": [
+        [
+          {
+            "node": "PO Upsert SQL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Vendor ID": {
+      "main": [
+        [
+          {
+            "node": "Retrieval of PO Number",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PO Upsert SQL": {
+      "main": [
+        [
+          {
+            "node": "Retrieve PO ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve PO ID": {
+      "main": [
+        [
+          {
+            "node": "Clean PO ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert each Line PO": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Purchase Order Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Purchase Order Lines": {
+      "main": [
+        [
+          {
+            "node": "Sucesss Response PO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert each Line PO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean PO ID": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning PO Lines": {
+      "main": [
+        [
+          {
+            "node": "Loop Over PO Lines",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Retrieve Product ID": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Product Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over PO Lines": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retrieve Product ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Product Info": {
+      "main": [
+        [
+          {
+            "node": "Loop Over PO Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Purchase Order Lines Input Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Purchase Order Lines Input Data": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Purchase Order Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Vendor": {
+      "main": [
+        [
+          {
+            "node": "Download from OCI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalisation of Input Vendor": {
+      "main": [
+        [
+          {
+            "node": "Vendor SQL Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_SCHEMA_TOOL_VENDOR'": {
+      "ai_tool": [
+        [
+          {
+            "node": "Vendor SQL Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model3": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Vendor SQL Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor SQL Agent": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output SQL_Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Output SQL_Vendor": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Code _Vendor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Code _Vendor": {
+      "main": [
+        [
+          {
+            "node": "Vendor Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor Lookup": {
+      "main": [
+        [
+          {
+            "node": "IF Branch - Check if Vendor Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Branch - Check if Vendor Exists": {
+      "main": [
+        [
+          {
+            "node": "Vendor Insert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return - Vendor already present",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Vendor Insert": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Vendor ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Vendor ID": {
+      "main": [
+        [
+          {
+            "node": "Clean Vendor ID & Vendor Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Vendor ID & Vendor Code": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Contacts for Vendors",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Cleaning Payments for Vendors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Contacts for Vendors": {
+      "main": [
+        [
+          {
+            "node": "Loop over Vendor Contact(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over Vendor Contact(s)": {
+      "main": [
+        [
+          {
+            "node": "Merge Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert Vendor Contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Vendor Contacts": {
+      "main": [
+        [
+          {
+            "node": "Loop over Vendor Contact(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Payments for Vendors": {
+      "main": [
+        [
+          {
+            "node": "Loop over Vendor Payment(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop over Vendor Payment(s)": {
+      "main": [
+        [
+          {
+            "node": "Merge Output",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Insert Vendor Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Vendor Payments": {
+      "main": [
+        [
+          {
+            "node": "Loop over Vendor Payment(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Output": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "708af9be-8c27-43b8-b089-38ab9afa1b0b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "PkSQc8BOtXxTrU1B",
+  "tags": []
+}

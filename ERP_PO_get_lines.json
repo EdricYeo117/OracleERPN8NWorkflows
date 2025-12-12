@@ -1,0 +1,148 @@
+{
+  "name": "ERP_PO_get_lines",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"po_id\": 1\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        16,
+        96
+      ],
+      "id": "a9e2c9e4-e271-4f8c-8765-33d3f1503741",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"po_number\": 1\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        368
+      ],
+      "id": "bd551d77-8e6d-40af-9c9a-704fbe328747",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ce06107d-1e29-4d69-ae1e-590eacd9fdb1",
+              "name": "po_number",
+              "value": "={{ $json.po_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        272,
+        96
+      ],
+      "id": "8b78bed2-d795-44b0-bae8-7c72c0e9ff98",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  pol.po_line_id,\n  pol.po_id,\n  pol.line_no,\n  pol.product_id,\n  p.product_code,\n  p.product_name,\n  pol.uom_code,\n  pol.ordered_qty,\n  pol.unit_price,\n  pol.line_amount\nFROM erp_purchase_order_lines pol\nJOIN erp_products p ON p.product_id = pol.product_id\nWHERE pol.po_id = :po_id\nORDER BY pol.line_no;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_number }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        480,
+        96
+      ],
+      "id": "6a31935b-6113-40bb-b281-6ae27f440882",
+      "name": "Retrieve PO Lines",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const result = $items('Retrieve PO Lines')[0].json;\nconst rows = result.rows || [];\nreturn rows.map(r => ({ json: r }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        96
+      ],
+      "id": "608eb1da-3505-48b6-876b-ea949ffbb777",
+      "name": "Clean Output"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve PO Lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve PO Lines": {
+      "main": [
+        [
+          {
+            "node": "Clean Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "214968a6-83cd-4298-b1ff-e005b4cd5f7a",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "tIo7DdMTj7lluukU",
+  "tags": []
+}

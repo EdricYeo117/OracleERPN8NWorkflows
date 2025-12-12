@@ -1,0 +1,354 @@
+{
+  "name": "ERP_PO_get_approvals",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{ \"po_id\": 1 }"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        -496
+      ],
+      "id": "af8b9568-7444-4ebb-9c24-6390d99d2180",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        336,
+        -240
+      ],
+      "id": "c376db03-4724-46ad-b3ac-727321ffc814",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  aa.action_id,\n  aa.request_id,\n  aa.action_user_id,\n  u.username AS action_username,\n  u.full_name AS action_user_name,\n  aa.action_type,\n  aa.action_date,\n  aa.comments\nFROM erp_approval_actions aa\nLEFT JOIN erp_users u\n  ON aa.action_user_id = u.user_id\nWHERE aa.request_id IN (\n  SELECT request_id\nFROM erp_approval_requests ar\nWHERE ar.module_code = 'PO'\n  AND ar.entity_id   = :po_id\n)\nORDER BY aa.action_date\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1136,
+        -320
+      ],
+      "id": "8cf5b0b2-ca8f-4903-924b-c346cacbdfb4",
+      "name": "Retrieve Approval Actions",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  p.payment_id,\n  p.payment_number,\n  p.vendor_id,\n  p.invoice_id,\n  p.payment_date,\n  p.amount,\n  p.currency_code,\n  p.payment_method,\n  p.status,\n  p.created_by,\n  p.created_at\nFROM erp_payments p\nJOIN erp_invoices i\n  ON p.invoice_id = i.invoice_id\nWHERE i.po_id = :po_id\nORDER BY p.payment_date DESC;\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1136,
+        -160
+      ],
+      "id": "d7b10963-e780-458d-98b5-493951eff9a7",
+      "name": "Retrieve Payments",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1648,
+        -336
+      ],
+      "id": "386efa32-df87-427f-930f-f886ae40db05",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Approval Actions')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Approval Actions not found' } }\n  ];\n}\n\n// Take first row as header\nconst approval_actions = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      approval_actions,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -320
+      ],
+      "id": "cfdfc38b-6031-4648-b3cf-b43f113545bd",
+      "name": "Cleaning Approval Actions JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Approval Requests')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Approval Requests not found' } }\n  ];\n}\n\n// Take first row as header\nconst approval_requests = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      approval_requests,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        -480
+      ],
+      "id": "8410babc-da19-4b7b-8d5f-bb4dc874daf0",
+      "name": "Cleaning Approval Requests JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Payments')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Payments not found' } }\n  ];\n}\n\n// Take first row as header\nconst payments = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n     payments,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -160
+      ],
+      "id": "2c848007-a70e-439c-9509-139b15f1bb48",
+      "name": "Cleaning Payments JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get raw Oracle JSON\nconst reqResult = $items('Retrieve Approval Requests')[0].json;\nconst actResult = $items('Retrieve Approval Actions')[0].json;\nconst payResult = $items('Retrieve Payments')[0].json;\n\nconst requests = (reqResult.rows || []);\nconst actions  = (actResult.rows || []);\nconst payments = (payResult.rows || []);\n\n// Group actions by request_id\nconst actionsByRequest = {};\nfor (const a of actions) {\n  if (!actionsByRequest[a.REQUEST_ID]) {\n    actionsByRequest[a.REQUEST_ID] = [];\n  }\n  actionsByRequest[a.REQUEST_ID].push(a);\n}\n\nconst approvalRequests = requests.map(r => ({\n  ...r,\n  actions: actionsByRequest[r.REQUEST_ID] || [],\n}));\n\n// Payment metrics\nconst amountPaid = payments.reduce(\n  (sum, p) => sum + Number(p.AMOUNT || 0),\n  0,\n);\n\n// totalAmount will come from invoice header later; put placeholder here\nreturn [\n  {\n    json: {\n      approvalRequests,\n      payments,\n      amountPaid,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        -304
+      ],
+      "id": "e0a8843c-8f74-408b-a808-b016e7f284f4",
+      "name": "Cleaning Merged Data"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f251c216-e2af-4488-9d04-35890a0e9caa",
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        672,
+        -496
+      ],
+      "id": "570898ab-479a-49be-9ec2-11a8c1742472",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: { \"po_id\": 1 }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        -256
+      ],
+      "id": "3d0ebd4e-9953-41fe-821d-f1c046dbf9df",
+      "name": "Test JSON"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  ar.request_id,\n  ar.module_code,\n  ar.entity_id,\n  ar.rule_id,\n  ar.requested_by,\n  u.username AS requested_by_username,\n  u.full_name AS requested_by_name,\n  ar.requested_at,\n  ar.status\nFROM erp_approval_requests ar\nLEFT JOIN erp_users u\n  ON ar.requested_by = u.user_id\nWHERE ar.module_code = 'PO'\n  AND ar.entity_id   = :po_id\nORDER BY ar.requested_at\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_id",
+              "value": "={{ $json.po_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -480
+      ],
+      "id": "ca8136aa-293b-48bf-ab65-e7c0a0a57335",
+      "name": "Retrieve Approval Requests",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Payments": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Payments JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Approval Actions": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Approval Actions JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Approval Requests JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Approval Actions JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Cleaning Payments JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Merged Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Approval Actions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Payments",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Approval Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Approval Requests": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Approval Requests JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test JSON": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "fe8dc57e-c54b-4201-874c-cc75a0ab1926",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "TQwykt2LipOo70xt",
+  "tags": []
+}

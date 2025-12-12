@@ -1,0 +1,260 @@
+{
+  "name": "ERP_VENDOR_get_invoices_payment",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"vendor_id\": 1\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        -16
+      ],
+      "id": "b9d48357-5a5b-4508-b9dd-db8528e088f4",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "868b73c5-2917-4322-a2f8-f4ac7f89edd5",
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -48,
+        32
+      ],
+      "id": "2877c252-d08a-4dfa-ac6d-6231aa12e7ea",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  i.invoice_id,\n  i.invoice_number,\n  i.vendor_id,\n  i.po_id,\n  po.po_number,\n  i.invoice_date,\n  i.due_date,\n  i.currency_code,\n  i.total_amount,\n  i.status,\n  i.created_by,\n  i.created_at\nFROM erp_invoices i\nLEFT JOIN erp_purchase_orders po\n  ON i.po_id = po.po_id\nWHERE i.vendor_id = :vendor_id\nORDER BY i.invoice_date DESC\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        208,
+        -128
+      ],
+      "id": "53580441-d3f0-48ca-bed2-d2770dc03b78",
+      "name": "Retrieve Vendor Invoices",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retrieve Vendor Invoices\"\nconst result = $items('Retrieve Vendor Invoices')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        -128
+      ],
+      "id": "4fc5a23c-2667-4dc8-8411-91e51ee4503e",
+      "name": "Cleaning Vendor Invoices Info"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  p.payment_id,\n  p.payment_number,\n  p.vendor_id,\n  p.invoice_id,\n  i.invoice_number,\n  p.payment_date,\n  p.amount,\n  p.currency_code,\n  p.payment_method,\n  p.status,\n  p.created_by,\n  p.created_at\nFROM erp_payments p\nLEFT JOIN erp_invoices i\n  ON p.invoice_id = i.invoice_id\nWHERE p.vendor_id = :vendor_id\nORDER BY p.payment_date DESC\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        224,
+        144
+      ],
+      "id": "4c50175d-de75-4a37-9d54-33eeb496af01",
+      "name": "Retrieve Vendor Payments",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retrieve Vendor Payments\"\nconst result = $items('Retrieve Vendor Payments')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        144
+      ],
+      "id": "f6c4eca7-067c-4638-856e-f3855a4a2d7d",
+      "name": "Cleaning Vendor Payments Info"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        720,
+        64
+      ],
+      "id": "0d1e560f-9731-47d5-a5db-a4af57a160b4",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Run Once for All Items\n\n// Get the two incoming items: invoice + payment\nconst items = $input.all();\n\nconst invoice = items[0].json;\nconst payment = items[1].json;\n\n// Optional: pull vendorId once and remove from children\nconst vendorId = invoice.VENDOR_ID || payment.VENDOR_ID;\ndelete invoice.VENDOR_ID;\ndelete payment.VENDOR_ID;\n\n// Return a single combined object\nreturn [\n  {\n    json: {\n      VENDOR_ID: vendorId,\n      invoice,\n      payment,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        64
+      ],
+      "id": "dfd86066-5677-481a-8e88-6cf377381141",
+      "name": "Cleaning Json"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json:\n    {\n  \"vendor_id\": 1\n}\n\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -352,
+        240
+      ],
+      "id": "3364e5fb-821e-4bca-ab0c-7e61718314a2",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Vendor Invoices",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Vendor Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Vendor Invoices": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Invoices Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Vendor Payments": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Payments Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Invoices Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Payments Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c24ea848-14c1-4561-a4be-1b83f2782e61",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "mIG9thEzfNGsIFB9",
+  "tags": []
+}

@@ -1,0 +1,1074 @@
+{
+  "name": "ERP_SCHEMA_TOOL_INVOICE",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -512,
+        -32
+      ],
+      "id": "e78ed9be-5e56-4c57-a990-8838ffbb59fa",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  table_name,\n  column_id,\n  column_name,\n  data_type,\n  data_length,\n  nullable\nFROM user_tab_columns\nWHERE table_name IN (\n  'ERP_VENDORS',\n  'ERP_VENDOR_PAYMENT_DETAILS',\n  'ERP_VENDOR_CONTACTS',\n  'ERP_PURCHASE_ORDERS',\n  'ERP_PURCHASE_ORDER_LINES',\n  'ERP_INVOICES',\n  'ERP_INVOICE_LINES'\n)\nORDER BY table_name, column_id;\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -240,
+        -192
+      ],
+      "id": "b5deb266-0c29-4d46-b17b-bf600ca5eb74",
+      "name": "Get Columns",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  uc.table_name,\n  uc.constraint_name,\n  uc.constraint_type,\n  ucc.column_name,\n  ucc.position\nFROM user_constraints uc\nJOIN user_cons_columns ucc\n  ON uc.constraint_name = ucc.constraint_name\nWHERE uc.table_name IN (\n  'ERP_VENDORS',\n  'ERP_PURCHASE_ORDERS',\n  'ERP_INVOICES'\n)\nAND uc.constraint_type IN ('P', 'R')\nORDER BY uc.table_name, uc.constraint_type, ucc.position;\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        0
+      ],
+      "id": "4e5efb13-96f5-4e10-8501-7d213b498251",
+      "name": "Get Constraints",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT DBMS_METADATA.GET_DDL('TABLE', 'ERP_INVOICES') AS ddl\nFROM dual;\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -224,
+        192
+      ],
+      "id": "bcc0c865-b986-4a2b-8a78-9a0cf6b971d5",
+      "name": "Get DDLS",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        96,
+        -32
+      ],
+      "id": "28f0d4b7-a58f-46d3-a827-0404316ec18c",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// We support two shapes:\n//\n// A) Three separate items:\n//    items[0].json.rows = columns\n//    items[1].json.rows = constraints\n//    items[2].json.rows = ddl\n//\n// B) Single item with an array of 3 objects:\n//    items[0].json = [ {rows: [...]}, {rows: [...]}, {rows: [...]} ]\n//\n\nlet columnsRows, constraintsRows, ddlRows;\n\n// Case B: items[0].json is an array like [ { rows: [...] }, ... ]\nif (Array.isArray(items[0].json) && items[0].json[0]?.rows) {\n  const data = items[0].json;\n  columnsRows = data[0].rows || [];\n  constraintsRows = data[1]?.rows || [];\n  ddlRows = data[2]?.rows || [];\n} else {\n  // Assume Case A: each result is a separate item\n  if (items.length < 2) {\n    throw new Error('Expected at least 2 items (columns and constraints)');\n  }\n  columnsRows = items[0].json.rows || [];\n  constraintsRows = items[1].json.rows || [];\n  ddlRows = (items[2] && items[2].json && items[2].json.rows) ? items[2].json.rows : [];\n}\n\nif (!Array.isArray(columnsRows) || columnsRows.length === 0) {\n  throw new Error('Missing or invalid columns rows');\n}\nif (!Array.isArray(constraintsRows)) {\n  throw new Error('Missing or invalid constraints rows');\n}\n\n// Build schema map by table\nconst schema = {};\n\n// 1) Columns\nfor (const row of columnsRows) {\n  const table = row.TABLE_NAME;\n  if (!schema[table]) {\n    schema[table] = {\n      tableName: table,\n      columns: [],\n      constraints: {\n        primaryKey: [],\n        foreignKeys: [],\n      },\n      ddl: null,\n    };\n  }\n\n  schema[table].columns.push({\n    name: row.COLUMN_NAME,\n    position: row.COLUMN_ID,\n    dataType: row.DATA_TYPE,\n    length: row.DATA_LENGTH,\n    nullable: row.NULLABLE === 'Y',\n  });\n}\n\n// 2) Constraints (P = primary key, R = foreign key)\nfor (const row of constraintsRows) {\n  const table = row.TABLE_NAME;\n  const cType = row.CONSTRAINT_TYPE; // 'P' or 'R'\n\n  if (!schema[table]) continue;\n\n  if (cType === 'P') {\n    schema[table].constraints.primaryKey.push(row.COLUMN_NAME);\n  } else if (cType === 'R') {\n    schema[table].constraints.foreignKeys.push({\n      constraintName: row.CONSTRAINT_NAME,\n      column: row.COLUMN_NAME,\n      position: row.POSITION,\n    });\n  }\n}\n\n// 3) DDL (optional – currently only ERP_INVOICES from your query)\nif (Array.isArray(ddlRows) && ddlRows[0] && ddlRows[0].DDL) {\n  // The query you used is only for ERP_INVOICES\n  if (schema['ERP_INVOICES']) {\n    schema['ERP_INVOICES'].ddl = ddlRows[0].DDL;\n  }\n}\n\n// Return one clean item\nreturn [\n  {\n    json: {\n      schema,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -16
+      ],
+      "id": "d906c043-3cf7-48a7-9e5b-891210eeb598",
+      "name": "Cleaning Database Schema Output"
+    }
+  ],
+  "pinData": {
+    "Merge": [
+      {
+        "json": {
+          "metaData": [
+            {
+              "name": "TABLE_NAME",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": false,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 128,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "COLUMN_ID",
+              "dbType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "precision": 0,
+              "scale": 0,
+              "dbTypeName": "NUMBER",
+              "fetchType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              }
+            },
+            {
+              "name": "COLUMN_NAME",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": false,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 128,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "DATA_TYPE",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 128,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "DATA_LENGTH",
+              "dbType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              },
+              "nullable": false,
+              "isJson": false,
+              "isOson": false,
+              "precision": 0,
+              "scale": -127,
+              "dbTypeName": "NUMBER",
+              "fetchType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              }
+            },
+            {
+              "name": "NULLABLE",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 1,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            }
+          ],
+          "rows": [
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "INVOICE_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "INVOICE_NUMBER",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "VENDOR_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "PO_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "INVOICE_DATE",
+              "DATA_TYPE": "DATE",
+              "DATA_LENGTH": 7,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "DUE_DATE",
+              "DATA_TYPE": "DATE",
+              "DATA_LENGTH": 7,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "CURRENCY_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 10,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "TOTAL_AMOUNT",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 9,
+              "COLUMN_NAME": "STATUS",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 30,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 10,
+              "COLUMN_NAME": "CREATED_BY",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "COLUMN_ID": 11,
+              "COLUMN_NAME": "CREATED_AT",
+              "DATA_TYPE": "TIMESTAMP(6)",
+              "DATA_LENGTH": 11,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "INVOICE_LINE_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "INVOICE_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "LINE_NO",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "PO_LINE_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "DESCRIPTION",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 500,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "QUANTITY",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "UNIT_PRICE",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICE_LINES",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "LINE_AMOUNT",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "PO_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "PO_NUMBER",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "VENDOR_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "FACILITY_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "CONTRACT_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "ORDER_DATE",
+              "DATA_TYPE": "DATE",
+              "DATA_LENGTH": 7,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "REQUIRED_DATE",
+              "DATA_TYPE": "DATE",
+              "DATA_LENGTH": 7,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "STATUS",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 30,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 9,
+              "COLUMN_NAME": "CURRENCY_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 10,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 10,
+              "COLUMN_NAME": "TOTAL_AMOUNT",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 11,
+              "COLUMN_NAME": "CREATED_BY",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "COLUMN_ID": 12,
+              "COLUMN_NAME": "CREATED_AT",
+              "DATA_TYPE": "TIMESTAMP(6)",
+              "DATA_LENGTH": 11,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "PO_LINE_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "PO_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "LINE_NO",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "PRODUCT_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "UOM_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 20,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "ORDERED_QTY",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "UNIT_PRICE",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDER_LINES",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "LINE_AMOUNT",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "VENDOR_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "VENDOR_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "VENDOR_NAME",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 200,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "TAX_ID",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "EMAIL",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 200,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "PHONE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "ADDRESS",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 500,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "STATUS",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 20,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "COLUMN_ID": 9,
+              "COLUMN_NAME": "CREATED_AT",
+              "DATA_TYPE": "TIMESTAMP(6)",
+              "DATA_LENGTH": 11,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "CONTACT_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "VENDOR_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "CONTACT_NAME",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 200,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "EMAIL",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 200,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "PHONE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "ROLE_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_CONTACTS",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "CREATED_AT",
+              "DATA_TYPE": "TIMESTAMP(6)",
+              "DATA_LENGTH": 11,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 1,
+              "COLUMN_NAME": "PAYMENT_DETAIL_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 2,
+              "COLUMN_NAME": "VENDOR_ID",
+              "DATA_TYPE": "NUMBER",
+              "DATA_LENGTH": 22,
+              "NULLABLE": "N"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 3,
+              "COLUMN_NAME": "BANK_NAME",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 200,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 4,
+              "COLUMN_NAME": "BANK_ACCOUNT_NO",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 100,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 5,
+              "COLUMN_NAME": "BANK_SWIFT_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 50,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 6,
+              "COLUMN_NAME": "PAYMENT_TERMS",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 100,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 7,
+              "COLUMN_NAME": "CURRENCY_CODE",
+              "DATA_TYPE": "VARCHAR2",
+              "DATA_LENGTH": 10,
+              "NULLABLE": "Y"
+            },
+            {
+              "TABLE_NAME": "ERP_VENDOR_PAYMENT_DETAILS",
+              "COLUMN_ID": 8,
+              "COLUMN_NAME": "IS_PRIMARY",
+              "DATA_TYPE": "CHAR",
+              "DATA_LENGTH": 1,
+              "NULLABLE": "Y"
+            }
+          ]
+        }
+      },
+      {
+        "json": {
+          "metaData": [
+            {
+              "name": "TABLE_NAME",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": false,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 128,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "CONSTRAINT_NAME",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": false,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 128,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "CONSTRAINT_TYPE",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 1,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "COLUMN_NAME",
+              "dbType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "byteSize": 4000,
+              "dbTypeName": "VARCHAR2",
+              "fetchType": {
+                "num": 2001,
+                "name": "DB_TYPE_VARCHAR",
+                "columnTypeName": "VARCHAR2",
+                "_bufferSizeFactor": 4,
+                "_oraTypeNum": 1,
+                "_csfrm": 1
+              }
+            },
+            {
+              "name": "POSITION",
+              "dbType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "precision": 0,
+              "scale": -127,
+              "dbTypeName": "NUMBER",
+              "fetchType": {
+                "num": 2010,
+                "name": "DB_TYPE_NUMBER",
+                "columnTypeName": "NUMBER",
+                "_bufferSizeFactor": 22,
+                "_oraTypeNum": 2,
+                "_csfrm": 0
+              }
+            }
+          ],
+          "rows": [
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "CONSTRAINT_NAME": "SYS_C0030589",
+              "CONSTRAINT_TYPE": "P",
+              "COLUMN_NAME": "INVOICE_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "CONSTRAINT_NAME": "SYS_C0030591",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "VENDOR_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "CONSTRAINT_NAME": "SYS_C0030593",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "CREATED_BY",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_INVOICES",
+              "CONSTRAINT_NAME": "SYS_C0030592",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "PO_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "CONSTRAINT_NAME": "SYS_C0030564",
+              "CONSTRAINT_TYPE": "P",
+              "COLUMN_NAME": "PO_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "CONSTRAINT_NAME": "SYS_C0030566",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "VENDOR_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "CONSTRAINT_NAME": "SYS_C0030569",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "CREATED_BY",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "CONSTRAINT_NAME": "SYS_C0030568",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "CONTRACT_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_PURCHASE_ORDERS",
+              "CONSTRAINT_NAME": "SYS_C0030567",
+              "CONSTRAINT_TYPE": "R",
+              "COLUMN_NAME": "FACILITY_ID",
+              "POSITION": 1
+            },
+            {
+              "TABLE_NAME": "ERP_VENDORS",
+              "CONSTRAINT_NAME": "SYS_C0030516",
+              "CONSTRAINT_TYPE": "P",
+              "COLUMN_NAME": "VENDOR_ID",
+              "POSITION": 1
+            }
+          ]
+        }
+      },
+      {
+        "json": {
+          "metaData": [
+            {
+              "name": "DDL",
+              "dbType": {
+                "num": 2017,
+                "name": "DB_TYPE_CLOB",
+                "columnTypeName": "CLOB",
+                "_bufferSizeFactor": 112,
+                "_oraTypeNum": 112,
+                "_csfrm": 1
+              },
+              "nullable": true,
+              "isJson": false,
+              "isOson": false,
+              "dbTypeName": "CLOB",
+              "fetchType": {
+                "num": 2024,
+                "name": "DB_TYPE_LONG",
+                "columnTypeName": "LONG",
+                "_bufferSizeFactor": 2147483647,
+                "_oraTypeNum": 8,
+                "_csfrm": 1
+              }
+            }
+          ],
+          "rows": [
+            {
+              "DDL": "\n  CREATE TABLE \"ADMIN\".\"ERP_INVOICES\" \n   (\t\"INVOICE_ID\" NUMBER GENERATED BY DEFAULT AS IDENTITY MINVALUE 1 MAXVALUE 9999999999999999999999999999 INCREMENT BY 1 START WITH 1 CACHE 20 NOORDER  NOCYCLE  NOKEEP  NOSCALE  NOT NULL ENABLE, \n\t\"INVOICE_NUMBER\" VARCHAR2(50) COLLATE \"USING_NLS_COMP\" NOT NULL ENABLE, \n\t\"VENDOR_ID\" NUMBER NOT NULL ENABLE, \n\t\"PO_ID\" NUMBER, \n\t\"INVOICE_DATE\" DATE, \n\t\"DUE_DATE\" DATE, \n\t\"CURRENCY_CODE\" VARCHAR2(10) COLLATE \"USING_NLS_COMP\", \n\t\"TOTAL_AMOUNT\" NUMBER(14,2), \n\t\"STATUS\" VARCHAR2(30) COLLATE \"USING_NLS_COMP\", \n\t\"CREATED_BY\" NUMBER, \n\t\"CREATED_AT\" TIMESTAMP (6) DEFAULT SYSTIMESTAMP, \n\t PRIMARY KEY (\"INVOICE_ID\")\n  USING INDEX PCTFREE 10 INITRANS 20 MAXTRANS 255 COMPUTE STATISTICS \n  STORAGE(INITIAL 65536 NEXT 1048576 MINEXTENTS 1 MAXEXTENTS 2147483645\n  PCTINCREASE 0 FREELISTS 1 FREELIST GROUPS 1\n  BUFFER_POOL DEFAULT FLASH_CACHE DEFAULT CELL_FLASH_CACHE DEFAULT)\n  TABLESPACE \"DATA\"  ENABLE, \n\t CONSTRAINT \"UQ_INV_VENDOR_NUMBER\" UNIQUE (\"VENDOR_ID\", \"INVOICE_NUMBER\")\n  USING INDEX PCTFREE 10 INITRANS 20 MAXTRANS 255 COMPUTE STATISTICS \n  STORAGE(INITIAL 65536 NEXT 1048576 MINEXTENTS 1 MAXEXTENTS 2147483645\n  PCTINCREASE 0 FREELISTS 1 FREELIST GROUPS 1\n  BUFFER_POOL DEFAULT FLASH_CACHE DEFAULT CELL_FLASH_CACHE DEFAULT)\n  TABLESPACE \"DATA\"  ENABLE, \n\t FOREIGN KEY (\"VENDOR_ID\")\n\t  REFERENCES \"ADMIN\".\"ERP_VENDORS\" (\"VENDOR_ID\") ENABLE, \n\t FOREIGN KEY (\"PO_ID\")\n\t  REFERENCES \"ADMIN\".\"ERP_PURCHASE_ORDERS\" (\"PO_ID\") ENABLE, \n\t FOREIGN KEY (\"CREATED_BY\")\n\t  REFERENCES \"ADMIN\".\"ERP_USERS\" (\"USER_ID\") ENABLE\n   )  DEFAULT COLLATION \"USING_NLS_COMP\" SEGMENT CREATION IMMEDIATE \n  PCTFREE 10 PCTUSED 40 INITRANS 10 MAXTRANS 255 \n COLUMN STORE COMPRESS FOR QUERY HIGH ROW LEVEL LOCKING LOGGING\n  STORAGE(INITIAL 65536 NEXT 1048576 MINEXTENTS 1 MAXEXTENTS 2147483645\n  PCTINCREASE 0 FREELISTS 1 FREELIST GROUPS 1\n  BUFFER_POOL DEFAULT FLASH_CACHE DEFAULT CELL_FLASH_CACHE DEFAULT)\n  TABLESPACE \"DATA\" "
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Columns",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Constraints",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get DDLS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Columns": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Constraints": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get DDLS": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Database Schema Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a464022b-4744-4de8-a958-148985fb9bac",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "BBJxJ3toABsLu2Fv",
+  "tags": []
+}

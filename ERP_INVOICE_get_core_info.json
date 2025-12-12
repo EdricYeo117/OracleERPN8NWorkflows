@@ -1,0 +1,142 @@
+{
+  "name": "ERP_INVOICE_get_core_info",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"invoice_number\": \"SINGTEL-INV-2025-0301\"\n}"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        -496
+      ],
+      "id": "3acbe77b-d0f4-4d1d-bd1f-e97b8ddfbde5",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"invoice_number\": \"SINGTEL-INV-2025-0301\"\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -288
+      ],
+      "id": "a6d68dc7-642d-4463-8cb2-c3025003aeb1",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "86bcd907-4a9d-4b2d-93ed-bca6a4cbe2f0",
+              "name": "invoice_number",
+              "value": "={{ $json.invoice_number }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        256,
+        -384
+      ],
+      "id": "b3df3058-f8a3-4a39-8ac3-cb92d2f145ce",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  i.invoice_id,\n  i.invoice_number,\n  i.vendor_id,\n  v.vendor_code,\n  v.vendor_name,\n  i.po_id,\n  po.po_number,\n  i.invoice_date,\n  i.due_date,\n  i.currency_code,\n  i.total_amount,\n  i.status,\n  i.created_by,\n  i.created_at\nFROM erp_invoices i\nJOIN erp_vendors v\n  ON i.vendor_id = v.vendor_id\nLEFT JOIN erp_purchase_orders po\n  ON i.po_id = po.po_id\nWHERE i.invoice_number = :invoice_number\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_number",
+              "value": "={{ $json.invoice_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        480,
+        -384
+      ],
+      "id": "701d4e23-0715-4738-a90c-10e5b89f6f30",
+      "name": "Retrieve Invoice Core",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Invoice Core')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Invoice not found' } }\n  ];\n}\n\n// Take first row as header\nconst invoice = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      invoice,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        736,
+        -384
+      ],
+      "id": "8568c038-42b8-48ea-8776-632b31de475c",
+      "name": "Cleaning Invoice Core Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Invoice Core",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Invoice Core": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Invoice Core Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1fe0391f-552f-444b-887f-c159ba8e87d4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "Ky7TwyzApifyk92N",
+  "tags": []
+}

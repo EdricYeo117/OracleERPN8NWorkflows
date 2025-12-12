@@ -1,0 +1,242 @@
+{
+  "name": "ERP_VENDOR_Get_Core_Info",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"vendor_identifier\": \"Singtel\"\n}"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -992,
+        -144
+      ],
+      "id": "649a80c6-3934-479d-8a91-1af8edbaa6fa",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  vendor_id,\n  vendor_code,\n  vendor_name,\n  tax_id,\n  email,\n  phone,\n  address,\n  status,\n  created_at\nFROM erp_vendors\nWHERE LOWER(vendor_code) LIKE '%' || LOWER(:vendor_identifier) || '%'\n   OR LOWER(vendor_name) LIKE '%' || LOWER(:vendor_identifier) || '%';\n",
+        "params": {
+          "values": [
+            {
+              "name": "=vendor_identifier",
+              "value": "={{ $json.vendor_identifier }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -336,
+        -144
+      ],
+      "id": "95f56970-51a9-402f-b760-2cd103efc92a",
+      "name": "Retrieve Vendors",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Vendors');\nif (!rows.length) {\n  return [\n    {\n      json: {\n        error: true,\n        message: 'Vendor not found'\n      }\n    }\n  ];\n}\n\n// If multiple matches, just pick the first for now\nconst vendor = rows[0].json;\n\nreturn [\n  {\n    json: {\n      error: false,\n      vendor\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -144
+      ],
+      "id": "e7d361a5-2794-4777-b3e4-55ce303fd598",
+      "name": "Cleaning Information"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5981bbb5-1458-42ab-9025-790968288c1c",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        112,
+        -144
+      ],
+      "id": "79831a5c-d7eb-4385-9dea-69d3ffc169aa",
+      "name": "If",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  {\n    json: {\n      error: true,\n      message: 'Vendor not found'\n    }\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -48
+      ],
+      "id": "f8e9d41c-1f9e-4513-98eb-5ff12e51fc47",
+      "name": "FALSE return error"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Cleaning Information').first().json.vendor.rows"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -240
+      ],
+      "id": "4cd23b77-376c-4eff-a9ed-e3b268ec2b70",
+      "name": "TRUE: Parse data; retrieve vendor contacts"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e790eed1-fcde-4ab5-a3ca-5286bfc7d34d",
+              "name": "vendor_identifier",
+              "value": "={{ $json.vendor_identifier }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -672,
+        -144
+      ],
+      "id": "142d3948-9d10-4f82-9e3f-fe38ec4a104a",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n\nvendor_identifier: \n\"VEND_SINGTEL\"\n  }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -928,
+        64
+      ],
+      "id": "e0888077-09dc-4154-9bcb-a6ffa221f80f",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Vendors": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Information": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "TRUE: Parse data; retrieve vendor contacts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FALSE return error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TRUE: Parse data; retrieve vendor contacts": {
+      "main": [
+        []
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Vendors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "815ba0dd-76aa-41d8-a70e-106c9776ec89",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "WnDWY0OjFKai4kAg",
+  "tags": []
+}

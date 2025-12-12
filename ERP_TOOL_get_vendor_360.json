@@ -1,0 +1,456 @@
+{
+  "name": "ERP_TOOL_get_vendor_360",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "d341a73d-88af-451d-92a4-da5e5acfe839",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -496,
+        -80
+      ],
+      "id": "489a5153-f6d5-4382-a3e7-5889617b2bdb",
+      "name": "Webhook",
+      "webhookId": "d341a73d-88af-451d-92a4-da5e5acfe839"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -416,
+        128
+      ],
+      "id": "f72934be-7940-4fbc-b693-43daf40bb92d",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n    \"vendor_identifier\": \"VEND-SINGTEL\"\n  }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        112
+      ],
+      "id": "cea930fd-1f94-41a8-8ffa-89696cc429b0",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "WnDWY0OjFKai4kAg",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/WnDWY0OjFKai4kAg",
+          "cachedResultName": "ERP_VENDOR_Get_Core_Info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_identifier": "={{ $json.vendor_identifier }}"
+          },
+          "matchingColumns": [
+            "vendor_identifier"
+          ],
+          "schema": [
+            {
+              "id": "vendor_identifier",
+              "displayName": "vendor_identifier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        32
+      ],
+      "id": "62e50d1d-38d7-4194-9b14-454c5e996725",
+      "name": "Call 'ERP_VENDOR_Get_Core_Info'"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "83a70660-cc44-455b-b101-e289aa2a2a88",
+              "leftValue": "={{ $json.VENDOR_ID }}",
+              "rightValue": "",
+              "operator": {
+                "type": "number",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        304,
+        32
+      ],
+      "id": "092fa8fe-223c-49c1-8c3f-3d736c3dc354",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vLoavHjCt1pniTLx",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vLoavHjCt1pniTLx",
+          "cachedResultName": "ERP_VENDOR_get_contacts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        704,
+        -96
+      ],
+      "id": "c145c2b4-e90b-4b58-a706-a227ac7ab71f",
+      "name": "Call 'ERP_VENDOR_get_contacts'"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $json }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        208
+      ],
+      "id": "7ec2ba45-e64e-44bd-88b2-f44b5c0d70f6",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        976,
+        0
+      ],
+      "id": "cb71695e-4921-4eb5-bd65-7f68d51f2f03",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "AdauwiBQMXe49ibu",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/AdauwiBQMXe49ibu",
+          "cachedResultName": "ERP_VENDOR_get_contracts_pos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1216,
+        -96
+      ],
+      "id": "f092aa81-a5a0-485a-b318-e8045f7c49b4",
+      "name": "Call 'ERP_VENDOR_get_contracts_pos'"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1488,
+        0
+      ],
+      "id": "ebf685d4-d2fe-4e71-8ba0-4cc30957c4e5",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "mIG9thEzfNGsIFB9",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/mIG9thEzfNGsIFB9",
+          "cachedResultName": "ERP_VENDOR_get_invoices_payment"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1744,
+        -96
+      ],
+      "id": "d586fe31-23e2-4e1e-8a9f-8c25f198a513",
+      "name": "Call 'ERP_VENDOR_get_invoices_payment'"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1968,
+        0
+      ],
+      "id": "be93d630-701b-4f4f-b0c3-4035f79f0b2c",
+      "name": "Merge2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all incoming items from previous node\nconst rawItems = $input.all().map(i => i.json);\n\n// Buckets\nlet vendor = null;\nconst contacts = [];\nconst paymentDetails = [];\nconst contracts = [];\nconst purchaseOrders = [];\nconst invoices = [];\nconst payments = [];\n\n// Helper to deduplicate by ID field\nfunction dedupById(arr, idField) {\n  const map = new Map();\n  for (const obj of arr) {\n    if (!obj) continue;\n    const id = obj[idField];\n    if (id == null) continue;\n    if (!map.has(id)) {\n      map.set(id, obj);\n    }\n  }\n  return Array.from(map.values());\n}\n\n// Walk through each combined record\nfor (const item of rawItems) {\n  // 1) Vendor core info (flat fields)\n  if (item.VENDOR_CODE) {\n    vendor = {\n      VENDOR_ID: item.VENDOR_ID,\n      VENDOR_CODE: item.VENDOR_CODE,\n      VENDOR_NAME: item.VENDOR_NAME,\n      TAX_ID: item.TAX_ID,\n      EMAIL: item.EMAIL,\n      PHONE: item.PHONE,\n      ADDRESS: item.ADDRESS,\n      STATUS: item.STATUS,\n      CREATED_AT: item.CREATED_AT\n    };\n  }\n\n  // 2) Invoices\n  if (item.invoice) {\n    invoices.push(item.invoice);\n  }\n\n  // 3) Contracts\n  if (item.contract) {\n    contracts.push(item.contract);\n  }\n\n  // 4) Purchase orders\n  if (item.purchaseOrder) {\n    purchaseOrders.push(item.purchaseOrder);\n  }\n\n  // 5) Contacts\n  if (item.contact) {\n    contacts.push(item.contact);\n  }\n\n  // 6) Payments\n  if (item.payment) {\n    // If it has PAYMENT_ID, it’s a payment row\n    if (item.payment.PAYMENT_ID !== undefined) {\n      payments.push(item.payment);\n    }\n    // If it has PAYMENT_DETAIL_ID, it’s a bank/payment detail row\n    if (item.payment.PAYMENT_DETAIL_ID !== undefined) {\n      paymentDetails.push(item.payment);\n    }\n  }\n}\n\n// Deduplicate each list by its primary key\nconst cleaned = {\n  vendor,\n  contacts: dedupById(contacts, 'CONTACT_ID'),\n  paymentDetails: dedupById(paymentDetails, 'PAYMENT_DETAIL_ID'),\n  contracts: dedupById(contracts, 'CONTRACT_ID'),\n  purchaseOrders: dedupById(purchaseOrders, 'PO_ID'),\n  invoices: dedupById(invoices, 'INVOICE_ID'),\n  payments: dedupById(payments, 'PAYMENT_ID')\n};\n\n// Return as single item\nreturn [\n  {\n    json: cleaned\n  }\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2176,
+        0
+      ],
+      "id": "33eef707-cec9-48a6-b300-d8763905a98f",
+      "name": "Cleaning Final Vendor Info"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_VENDOR_Get_Core_Info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_Get_Core_Info'": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_VENDOR_get_contacts'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_get_contacts'": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_VENDOR_get_contracts_pos'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_get_contracts_pos'": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_VENDOR_get_invoices_payment'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_get_invoices_payment'": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge2": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Final Vendor Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1b8f09c9-084a-48a3-af12-43eedd7c4ba0",
+  "meta": {
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "csftaXQq0ixWCfxb",
+  "tags": []
+}

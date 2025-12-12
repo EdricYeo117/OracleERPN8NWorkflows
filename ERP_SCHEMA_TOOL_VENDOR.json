@@ -1,0 +1,179 @@
+{
+  "name": "ERP_SCHEMA_TOOL_VENDOR",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -144,
+        -128
+      ],
+      "id": "b9dfa134-f8fa-4478-913a-93a110c8c700",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  table_name,\n  column_id,\n  column_name,\n  data_type,\n  data_length,\n  nullable\nFROM user_tab_columns\nWHERE table_name IN (\n  'ERP_VENDORS',\n  'ERP_VENDOR_PAYMENT_DETAILS',\n  'ERP_VENDOR_CONTACTS'\n)\nORDER BY table_name, column_id;\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        128,
+        -288
+      ],
+      "id": "b2663cc5-5168-4729-a0c8-e6cfd4a863b3",
+      "name": "Get Columns",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  uc.table_name,\n  uc.constraint_name,\n  uc.constraint_type,\n  ucc.column_name,\n  ucc.position\nFROM user_constraints uc\nJOIN user_cons_columns ucc\n  ON uc.constraint_name = ucc.constraint_name\nWHERE uc.table_name IN (\n  'ERP_VENDORS',\n  'ERP_VENDOR_PAYMENT_DETAILS',\n  'ERP_VENDOR_CONTACTS'\n)\nAND uc.constraint_type IN ('P', 'R')\nORDER BY uc.table_name, uc.constraint_type, ucc.position;\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        144,
+        -96
+      ],
+      "id": "7878bd16-8747-479e-a218-2d0eff992f50",
+      "name": "Get Constraints",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  t.table_name,\n  DBMS_METADATA.GET_DDL('TABLE', t.table_name) AS ddl\nFROM user_tables t\nWHERE t.table_name IN (\n  'ERP_VENDORS',\n  'ERP_VENDOR_PAYMENT_DETAILS',\n  'ERP_VENDOR_CONTACTS'\n);\n"
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        144,
+        96
+      ],
+      "id": "b855d10c-4f87-4e7a-a058-1f27957fa725",
+      "name": "Get DDLS",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        464,
+        -128
+      ],
+      "id": "d45f27bf-4bfe-4b26-a4ca-e2aaefedef6a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// We support two shapes:\n//\n// A) Three separate items:\n//    items[0].json.rows = columns\n//    items[1].json.rows = constraints\n//    items[2].json.rows = ddl\n//\n// B) Single item with an array of 3 objects:\n//    items[0].json = [ {rows: [...]}, {rows: [...]}, {rows: [...]} ]\n//\n\nlet columnsRows, constraintsRows, ddlRows;\n\n// Case B: items[0].json is an array like [ { rows: [...] }, ... ]\nif (Array.isArray(items[0].json) && items[0].json[0]?.rows) {\n  const data = items[0].json;\n  columnsRows = data[0].rows || [];\n  constraintsRows = data[1]?.rows || [];\n  ddlRows = data[2]?.rows || [];\n} else {\n  // Assume Case A: each result is a separate item\n  if (items.length < 2) {\n    throw new Error('Expected at least 2 items (columns and constraints)');\n  }\n  columnsRows = items[0].json.rows || [];\n  constraintsRows = items[1].json.rows || [];\n  ddlRows = (items[2] && items[2].json && items[2].json.rows) ? items[2].json.rows : [];\n}\n\nif (!Array.isArray(columnsRows) || columnsRows.length === 0) {\n  throw new Error('Missing or invalid columns rows');\n}\nif (!Array.isArray(constraintsRows)) {\n  throw new Error('Missing or invalid constraints rows');\n}\n\n// Build schema map by table\nconst schema = {};\n\n// 1) Columns\nfor (const row of columnsRows) {\n  const table = row.TABLE_NAME;\n  if (!schema[table]) {\n    schema[table] = {\n      tableName: table,\n      columns: [],\n      constraints: {\n        primaryKey: [],\n        foreignKeys: [],\n      },\n      ddl: null,\n    };\n  }\n\n  schema[table].columns.push({\n    name: row.COLUMN_NAME,\n    position: row.COLUMN_ID,\n    dataType: row.DATA_TYPE,\n    length: row.DATA_LENGTH,\n    nullable: row.NULLABLE === 'Y',\n  });\n}\n\n// 2) Constraints (P = primary key, R = foreign key)\nfor (const row of constraintsRows) {\n  const table = row.TABLE_NAME;\n  const cType = row.CONSTRAINT_TYPE; // 'P' or 'R'\n\n  if (!schema[table]) continue;\n\n  if (cType === 'P') {\n    schema[table].constraints.primaryKey.push(row.COLUMN_NAME);\n  } else if (cType === 'R') {\n    schema[table].constraints.foreignKeys.push({\n      constraintName: row.CONSTRAINT_NAME,\n      column: row.COLUMN_NAME,\n      position: row.POSITION,\n    });\n  }\n}\n\n// 3) DDL: map by table_name\nif (Array.isArray(ddlRows)) {\n  for (const row of ddlRows) {\n    const table = row.TABLE_NAME;\n    if (schema[table] && row.DDL) {\n      schema[table].ddl = row.DDL;\n    }\n  }\n}\n\n// Return one clean item\nreturn [\n  {\n    json: {\n      schema,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        704,
+        -112
+      ],
+      "id": "128e6a62-c454-4929-bf8b-a94f31268991",
+      "name": "Cleaning Database Schema Output"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Columns",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Constraints",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get DDLS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Columns": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Constraints": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get DDLS": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Database Schema Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "ae7d3a69-bcf1-4ee8-acf6-62e044f0d97e",
+  "meta": {
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "SLB4j3STaDFORqOK",
+  "tags": []
+}

@@ -1,0 +1,260 @@
+{
+  "name": "ERP_VENDOR_get_contracts_pos",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"vendor_id\": 1\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -592,
+        -48
+      ],
+      "id": "134ea203-f139-46fd-b059-054ad56e56e2",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "868b73c5-2917-4322-a2f8-f4ac7f89edd5",
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -368,
+        -48
+      ],
+      "id": "b78bd0a2-c439-400c-8620-6f6842cd6849",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retrieve Vendor Contacts\"\nconst result = $items('Retreive Vendor Contracts')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        -144
+      ],
+      "id": "ed3e397c-1b4d-4250-9d9b-f817547f73f1",
+      "name": "Cleaning Vendor Contract Info"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  c.contract_id,\n  c.contract_number,\n  c.vendor_id,\n  c.facility_id,\n  f.facility_name,\n  c.start_date,\n  c.end_date,\n  c.total_value,\n  c.status,\n  c.created_by,\n  c.created_at\nFROM erp_contracts c\nLEFT JOIN erp_facilities f\n  ON c.facility_id = f.facility_id\nWHERE c.vendor_id = :vendor_id\nORDER BY c.start_date DESC\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        -144
+      ],
+      "id": "1848695b-3f49-4a4d-b334-1905ecfa83f0",
+      "name": "Retreive Vendor Contracts",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  po.po_id,\n  po.po_number,\n  po.vendor_id,\n  po.facility_id,\n  f.facility_name,\n  po.contract_id,\n  c.contract_number,\n  po.order_date,\n  po.required_date,\n  po.status,\n  po.currency_code,\n  po.total_amount,\n  po.created_by,\n  po.created_at\nFROM erp_purchase_orders po\nLEFT JOIN erp_facilities f\n  ON po.facility_id = f.facility_id\nLEFT JOIN erp_contracts c\n  ON po.contract_id = c.contract_id\nWHERE po.vendor_id = :vendor_id\nORDER BY po.order_date DESC\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -144,
+        48
+      ],
+      "id": "126ff23f-3049-4f8b-b6ac-df1acb7bcccd",
+      "name": "Retreive Vendor Payment Orders",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retreive Vendor Payment Orders\"\nconst result = $items('Retreive Vendor Payment Orders')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        80,
+        48
+      ],
+      "id": "52254964-03f4-4e7e-8e45-39d64fa3937e",
+      "name": "Cleaning Vendor Payment Order Info"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        304,
+        -48
+      ],
+      "id": "aee948b0-74ef-4567-b91b-db02e0663199",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all incoming items\nconst items = $input.all();\n\n// Extract both JSON objects\nconst contract = items[0].json;\nconst purchaseOrder = items[1].json;\n\n// Extract vendor id (remove duplicates)\nconst vendorId = contract.VENDOR_ID || purchaseOrder.VENDOR_ID;\n\n// Remove VENDOR_ID from child objects\ndelete contract.VENDOR_ID;\ndelete purchaseOrder.VENDOR_ID;\n\n// Return as a single clean object\nreturn [\n  {\n    json: {\n      VENDOR_ID: vendorId,\n      contract,\n      purchaseOrder,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -48
+      ],
+      "id": "546eb55a-2afb-4f31-ae97-3b99d0d8edcc",
+      "name": "Cleaning JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json:\n    {\n  \"vendor_id\": 1\n}\n\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -576,
+        176
+      ],
+      "id": "c844d8f1-0f75-405e-8309-a80dc1de0e60",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retreive Vendor Contracts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retreive Vendor Payment Orders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retreive Vendor Contracts": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Contract Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retreive Vendor Payment Orders": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Payment Order Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Contract Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Payment Order Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "fd9161a8-1b9b-46ed-b683-7403e29a013c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "AdauwiBQMXe49ibu",
+  "tags": []
+}

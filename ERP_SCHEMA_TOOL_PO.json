@@ -1,0 +1,179 @@
+{
+  "name": "ERP_SCHEMA_TOOL_PO",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "98e1e362-0b4d-4e13-b45e-e74d65130d7d",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -288,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  table_name,\n  column_id,\n  column_name,\n  data_type,\n  data_length,\n  nullable\nFROM user_tab_columns\nWHERE table_name IN (\n  'ERP_VENDORS',\n  'ERP_PURCHASE_ORDERS',\n  'ERP_PURCHASE_ORDER_LINES',\n  'ERP_PRODUCTS',\n  'ERP_UOM',\n  'ERP_CONTRACTS',\n  'ERP_FACILITIES'\n)\nORDER BY table_name, column_id;\n"
+      },
+      "id": "c6846387-b80d-4707-9022-4ba073aaf1bb",
+      "name": "Get Columns",
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  uc.table_name,\n  uc.constraint_name,\n  uc.constraint_type,\n  ucc.column_name,\n  ucc.position\nFROM user_constraints uc\nJOIN user_cons_columns ucc\n  ON uc.constraint_name = ucc.constraint_name\nWHERE uc.table_name IN (\n  'ERP_VENDORS',\n  'ERP_PURCHASE_ORDERS',\n  'ERP_PURCHASE_ORDER_LINES',\n  'ERP_PRODUCTS',\n  'ERP_UOM',\n  'ERP_CONTRACTS',\n  'ERP_FACILITIES'\n)\nAND uc.constraint_type IN ('P', 'R')\nORDER BY uc.table_name, uc.constraint_type, ucc.position;\n"
+      },
+      "id": "1fdc20f4-c9a8-464f-8061-062e088b485f",
+      "name": "Get Constraints",
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ],
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  table_name,\n  DBMS_METADATA.GET_DDL('TABLE', table_name) AS ddl\nFROM user_tables\nWHERE table_name IN (\n  'ERP_VENDORS',\n  'ERP_PURCHASE_ORDERS',\n  'ERP_PURCHASE_ORDER_LINES',\n  'ERP_PRODUCTS',\n  'ERP_UOM',\n  'ERP_CONTRACTS',\n  'ERP_FACILITIES'\n);\n"
+      },
+      "id": "bbcba137-3c39-47ad-8134-d7a67d56d049",
+      "name": "Get DDLS",
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        0,
+        400
+      ],
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "46596578-9aa1-4f02-8c86-393edd2e6132",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// n8n Code node: clean Oracle schema for PO-related tables\n\nconst [columnsItem, constraintsItem, ddlItem] = items;\n\nconst columnsRows = columnsItem.json.rows || [];\nconst constraintsRows = constraintsItem.json.rows || [];\nconst ddlRows = ddlItem.json.rows || [];\n\nconst schema = {};\n\n// 1) Columns\nfor (const row of columnsRows) {\n  const table = row.TABLE_NAME;\n  if (!schema[table]) {\n    schema[table] = {\n      tableName: table,\n      columns: [],\n      constraints: {\n        primaryKey: [],\n        foreignKeys: [],\n      },\n      ddl: null,\n    };\n  }\n\n  schema[table].columns.push({\n    name: row.COLUMN_NAME,\n    position: row.COLUMN_ID,\n    dataType: row.DATA_TYPE,\n    length: row.DATA_LENGTH,\n    nullable: row.NULLABLE === \"Y\",\n  });\n}\n\n// 2) Constraints\nfor (const row of constraintsRows) {\n  const table = row.TABLE_NAME;\n  const cType = row.CONSTRAINT_TYPE; // 'P' or 'R'\n  if (!schema[table]) continue;\n\n  if (cType === \"P\") {\n    schema[table].constraints.primaryKey.push(row.COLUMN_NAME);\n  } else if (cType === \"R\") {\n    schema[table].constraints.foreignKeys.push({\n      constraintName: row.CONSTRAINT_NAME,\n      column: row.COLUMN_NAME,\n      position: row.POSITION,\n    });\n  }\n}\n\n// 3) DDLs\nfor (const row of ddlRows) {\n  const table = row.TABLE_NAME;\n  if (schema[table]) {\n    schema[table].ddl = row.DDL || null;\n  }\n}\n\n// Return single cleaned item\nreturn [\n  {\n    json: {\n      schema,\n    },\n  },\n];\n"
+      },
+      "id": "1871ab75-8b66-411f-9a88-45b02fb9217a",
+      "name": "Cleaning Database Schema Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        160
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Get Columns",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Constraints",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get DDLS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Columns": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Constraints": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Get DDLS": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Database Schema Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1ce3e206-a1b9-4a31-91f2-01f1d6b068af",
+  "meta": {
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "dgj6vbYG1fNJSGor",
+  "tags": []
+}

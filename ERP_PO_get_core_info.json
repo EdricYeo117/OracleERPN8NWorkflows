@@ -1,0 +1,169 @@
+{
+  "name": "ERP_PO_get_core_info",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"po_number\": \"PO-2025-0001\"\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7eaf7b0d-c86e-4b1e-9ef2-5f0ce992555e",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        256
+      ],
+      "id": "7dbe9cbb-5a5c-439e-8730-deb8b3c92bcd",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json : {\n  \"po_number\": \"PO-2025-0001\"\n}\n\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        256
+      ],
+      "id": "1064995b-d3c2-4564-9840-9a904064ec95",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "49934713-cabc-4ee2-aeeb-df48ddc81650",
+              "name": "po_number",
+              "value": "={{ $json.po_number }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        272,
+        0
+      ],
+      "id": "e53add49-f229-470a-bcb6-5146669819da",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  po.po_id,\n  po.po_number,\n  po.vendor_id,\n  v.vendor_code,\n  v.vendor_name,\n  v.tax_id,\n  v.email       AS vendor_email,\n  v.phone       AS vendor_phone,\n  v.address     AS vendor_address,\n\n  po.facility_id,\n  f.facility_code,\n  f.facility_name,\n  f.address     AS facility_address,\n  f.facility_type,\n\n  po.contract_id,\n  c.contract_number,\n  c.start_date  AS contract_start_date,\n  c.end_date    AS contract_end_date,\n  c.total_value AS contract_total_value,\n  c.status      AS contract_status,\n\n  po.order_date,\n  po.required_date,\n  po.status,\n  po.currency_code,\n  po.total_amount,\n  po.created_by,\n  po.created_at\n\nFROM erp_purchase_orders po\nJOIN erp_vendors v\n  ON po.vendor_id = v.vendor_id\nLEFT JOIN erp_facilities f\n  ON po.facility_id = f.facility_id\nLEFT JOIN erp_contracts c\n  ON po.contract_id = c.contract_id\nWHERE po.po_number = :po_number\n",
+        "params": {
+          "values": [
+            {
+              "name": "po_number",
+              "value": "={{ $json.po_number }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "1965eb74-b75b-4ee8-b0f7-05a0bec1fc46",
+      "name": "Retrieve PO Core",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve PO Core')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    {\n      json: {\n        error: true,\n        message: 'PO not found',\n      },\n    },\n  ];\n}\n\n// Take first row as header\nconst po = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      po,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        0
+      ],
+      "id": "e6740714-cc44-4e6b-8881-e928777a18ab",
+      "name": "Cleaning PO Core Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        []
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve PO Core",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve PO Core": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO Core Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5518715c-2b66-461f-8744-cfb38edaa483",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "M4yKGSxUx2aC8m9G",
+  "tags": []
+}

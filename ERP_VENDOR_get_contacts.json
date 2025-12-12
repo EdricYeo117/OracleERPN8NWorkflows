@@ -1,0 +1,258 @@
+{
+  "name": "ERP_VENDOR_get_contacts",
+  "nodes": [
+    {
+      "parameters": {
+        "query": "=SELECT\n  contact_id,\n  vendor_id,\n  contact_name,\n  email,\n  phone,\n  role_code,\n  created_at\nFROM erp_vendor_contacts\nWHERE vendor_id = :vendor_id\nORDER BY contact_name\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        -128
+      ],
+      "id": "4aff59ef-e00f-4fbc-aa80-87d52f245f96",
+      "name": "Retrieve Vendor Contacts",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -848,
+        176
+      ],
+      "id": "99057c44-3d2c-49bd-8ec2-a99bfb0a1f05",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"vendor_id\": 1\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -848,
+        -32
+      ],
+      "id": "f30df04b-311d-40a3-8a94-3fe5345d1ba3",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "query": "=SELECT\n  payment_detail_id,\n  vendor_id,\n  bank_name,\n  bank_account_no,\n  bank_swift_code,\n  payment_terms,\n  currency_code,\n  is_primary\nFROM erp_vendor_payment_details\nWHERE vendor_id = :vendor_id\nORDER BY is_primary DESC, payment_detail_id\n",
+        "params": {
+          "values": [
+            {
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        -192,
+        64
+      ],
+      "id": "f5162ca8-c390-4186-b66c-2f2fcf37c445",
+      "name": "Retrieve Vendor Payment Information",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retrieve Vendor Contacts\"\nconst result = $items('Retrieve Vendor Contacts')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        32,
+        -128
+      ],
+      "id": "f74ae4fb-6dd5-4de8-9bc4-a25809243d43",
+      "name": "Cleaning Vendor Contact Info"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first item from \"Retrieve Vendor Payment Information\"\nconst result = $items('Retrieve Vendor Payment Information')[0].json;\n\n// Now get only the rows array\nconst rows = result.rows;\n\n// Example: return only rows\nreturn rows.map(r => ({\n  json: r\n}));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        32,
+        64
+      ],
+      "id": "5db9a8fa-ba3b-4292-9ea8-2c71f529954f",
+      "name": "Cleaning Vendor Payment Info"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        304,
+        -32
+      ],
+      "id": "56a31a79-3857-4978-88c6-4da1db34257d",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8542edd0-0665-44b3-a3df-5d61fceeed00",
+              "name": "vendor_id",
+              "value": "={{ $json.vendor_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -640,
+        -32
+      ],
+      "id": "c0587fe0-24bb-41fd-82e7-b96e2857f75c",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all incoming items (2 in your screenshot)\nconst items = $input.all();\n\n// Extract the JSON objects\nconst contact = items[0].json;\nconst payment = items[1].json;\n\n// Take vendorId from either one\nconst vendorId = contact.VENDOR_ID || payment.VENDOR_ID;\n\n// Remove VENDOR_ID from the nested objects\ndelete contact.VENDOR_ID;\ndelete payment.VENDOR_ID;\n\n// Return a single item with a clean structure\nreturn [\n  {\n    json: {\n      VENDOR_ID: vendorId,\n      contact,\n      payment,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -32
+      ],
+      "id": "b9976bf7-8ae7-4b81-9f94-b317aa580c4c",
+      "name": "Cleaning JSON"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        []
+      ]
+    },
+    "Retrieve Vendor Contacts": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Contact Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Vendor Payment Information": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Vendor Payment Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Contact Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Vendor Payment Info": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Vendor Contacts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Vendor Payment Information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e05b658d-185c-40d1-a7d1-7a5e61fa59f7",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "vLoavHjCt1pniTLx",
+  "tags": []
+}

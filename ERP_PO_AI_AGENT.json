@@ -1,0 +1,737 @@
+{
+  "name": "ERP_PO_AI_AGENT",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "mode": "webhook",
+        "authentication": "basicAuth",
+        "options": {
+          "allowedOrigins": "http://localhost:5173",
+          "responseMode": "lastNode"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -464,
+        -80
+      ],
+      "id": "d8e71ae0-fd6f-4759-9d6d-f82be5aa8740",
+      "name": "When chat message received",
+      "webhookId": "80c5c700-61e3-4980-b7b6-0baa336f7367",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "UulFluPrkto28DU3",
+          "name": "Front-End Credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You extract a single purchase order identifier from a user message.\n\nThe PO identifier is normally:\n- a PO number (e.g. \"PO-2025-0001\", \"PO-10023\"), or\n- sometimes an invoice number if the user only mentions the invoice (e.g. \"SINGTEL-INV-2025-0301\").\n\nRules:\n- If you find a PO number in the message, return it as \"po_identifier\".\n- If you only find an invoice number and no PO number, return it as \"invoice_identifier\" and set \"po_identifier\" to null.\n- If you are not sure or there is no PO/invoice mentioned, set both identifiers to null.\n\nReturn ONLY a JSON object, nothing else.\n\nJSON format:\n{\n  \"po_identifier\": \"<string or null>\",\n  \"invoice_identifier\": \"<string or null>\",\n  \"raw_question\": \"<original user question>\"\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        -80
+      ],
+      "id": "6afade62-40b0-445c-86fb-fb7d7df58a97",
+      "name": "AI Agent - PO Router"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -240,
+        144
+      ],
+      "id": "37ef1987-b1c3-4858-b24d-11f989a8e2ab",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -112,
+        144
+      ],
+      "id": "76a72278-e050-432c-81e7-c2239a2bed9f",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The PO Router Agent returned a stringified JSON in `output`\nconst raw = $json.output;\n\nlet parsed = {};\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  // swallow, fall back to {}\n}\n\nreturn [\n  {\n    json: {\n      po_identifier: parsed.po_identifier || null,\n      invoice_identifier: parsed.invoice_identifier || null,\n      raw_question: parsed.raw_question || '',\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        -80
+      ],
+      "id": "c3874c0f-25e9-4834-9722-5a816ecadbf0",
+      "name": "Cleaning AI Agent PO Router Output"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "M4yKGSxUx2aC8m9G",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/M4yKGSxUx2aC8m9G",
+          "cachedResultName": "ERP_PO_get_core_info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_number": "={{ $json.po_identifier }}"
+          },
+          "matchingColumns": [
+            "po_number"
+          ],
+          "schema": [
+            {
+              "id": "po_number",
+              "displayName": "po_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        -80
+      ],
+      "id": "24d17421-8e4c-492e-8022-e23748230974",
+      "name": "Call 'ERP_PO_get_core_info'"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "===You are an ERP purchase order data assistant running inside an n8n workflow.\n\nYou CANNOT see the live database directly.\nYou ONLY get real data from:\n- The PO header JSON provided below.\n- The tools connected to you in this workflow.\n\nPO HEADER (THIS IS ALREADY LOADED FROM ERP_PO_get_core_info)\n{{ JSON.stringify($json.po, null, 2) }}\n\nThe user's latest question about this PO is:\n\"{{ $('Cleaning AI Agent PO Router Output').item.json.raw_question }}\"\n\nTOOLS YOU CAN USE\n- \"get_po_lines\"\n  - Returns PO line-level information:\n    - line number, product, quantity, unit price, line amount.\n\n- \"get_po_receipts\"\n  - Returns goods receipt information linked to this PO/PO line:\n    - receipt dates, quantities received, status, total received quantity.\n\n- \"get_po_invoice_payment\"\n  - Returns invoice and payment information linked to this PO:\n    - invoice header (invoice number, dates, total amount, status)\n    - primary payment\n    - amountPaid and outstandingBalance.\n\n- \"get_po_approvals\"\n  - Returns:\n    - approval requests and actions for the PO or linked invoice(s)\n    - payments (if applicable)\n    - total amountPaid related to this PO.\n\n- \"get_vendor_contacts\"\n  - Returns vendor contact and bank details:\n    - account manager, email, phone\n    - bank name, account number, SWIFT, payment terms, currency, primary flag.\n\n- \"get_vendor_contracts_po\"\n  - Returns contract and PO header context for this vendor:\n    - contract number, facility, term, total value, status\n    - purchaseOrder header details (id, number, dates, total amount, currency, status).\n\nDECISION RULES\n1. Always answer the user's LAST QUESTION shown above.\n\n2. If the question is about:\n   - basic PO header info (PO number, vendor, facility, dates, total amount, currency, overall status)\n   → answer directly from the PO header and DO NOT call any tools.\n\n3. If the question is about:\n   - what was ordered, quantities, unit prices, line description, line total, or mapping to products\n   → you MUST call \"get_po_lines\".\n\n4. If the question is about:\n   - what has been received so far, whether it is fully or partially received, receipt dates, or received quantities vs ordered quantities\n   → you MUST call \"get_po_receipts\".\n\n5. If the question is about:\n   - invoicing, payments, amount billed vs PO value, amount paid, outstanding balance, or invoice status\n   → you MUST call \"get_po_invoice_payment\".\n   - If the user additionally asks about approvals, you MUST ALSO call \"get_po_approvals\".\n\n6. If the question is about:\n   - vendor contact person, email, phone, or bank details / payment terms\n   → you MUST call \"get_vendor_contacts\".\n\n7. If the question is about:\n   - the contract that this PO is drawdown against, contract term/dates, total contract value, facility\n   → you MUST call \"get_vendor_contracts_po\".\n\n8. If the user wants a full picture (e.g. \"Give me a full PO 360 summary\" or \"everything about this PO\"):\n   → call ALL of:\n   - \"get_po_lines\"\n   - \"get_po_receipts\"\n   - \"get_po_invoice_payment\"\n   - \"get_po_approvals\"\n   - \"get_vendor_contacts\"\n   - \"get_vendor_contracts_po\".\n\n9. Never invent amounts, quantities, statuses, or dates. If you need more information, call the appropriate tool. Avoid calling the same tool more than once.\n\n10. When you call tools, always pass identifiers from the PO header:\n   - PO_ID for PO-based tools\n   - VENDOR_ID for vendor-based tools\n\nRESPONSE STYLE\n- First, decide which tools to call (if any).\n- After you have all needed data, answer the user's question directly.\n- Default structure for a \"PO 360\" answer:\n  1) PO Overview (PO number, vendor, facility, dates, status, currency, total amount)\n  2) Line Item Details (what was ordered, quantity, price, line total)\n  3) Receipts vs Ordered (received quantity, % received)\n  4) Invoice & Payments (invoiced total, amount paid, outstanding balance, payment status)\n  5) Approvals (who approved, when, comments)\n  6) Vendor Details (contact, bank info)\n  7) Contract Context (contract number, term, total value, facility)\n- Use bullet points and short paragraphs.\n- Do NOT output raw JSON unless the user explicitly asks for it.\n",
+        "options": {
+          "returnIntermediateSteps": true
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -80
+      ],
+      "id": "2d87217c-d8db-4a24-9467-bf9a08497163",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        144
+      ],
+      "id": "96b08bcb-3416-4185-9f35-d02043e5aacb",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "tIo7DdMTj7lluukU",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/tIo7DdMTj7lluukU",
+          "cachedResultName": "ERP_PO_get_lines"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_number"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        688,
+        144
+      ],
+      "id": "433ae4dc-b772-46bc-bf04-26394dddeb5f",
+      "name": "get_po_lines"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DPJNjUakPVJrdGs1",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/DPJNjUakPVJrdGs1",
+          "cachedResultName": "ERP_PO_get_receipts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        816,
+        144
+      ],
+      "id": "ffe1e256-f4db-4f39-8436-a67785f2d5fd",
+      "name": "get_po_receipts"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "irTXiw1NFHIcvwef",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/irTXiw1NFHIcvwef",
+          "cachedResultName": "ERP_PO_get_invoices_payments"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        944,
+        144
+      ],
+      "id": "b852e18c-04cc-4eb0-a044-254b6a332045",
+      "name": "get_po_invoice_payment"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "TQwykt2LipOo70xt",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/TQwykt2LipOo70xt",
+          "cachedResultName": "ERP_PO_get_approvals"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1072,
+        144
+      ],
+      "id": "9c46e354-4a07-4c5e-9e09-8f5d2c05f8ea",
+      "name": "get_po_approvals"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vLoavHjCt1pniTLx",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vLoavHjCt1pniTLx",
+          "cachedResultName": "ERP_VENDOR_get_contacts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1200,
+        144
+      ],
+      "id": "ab6c2500-3791-4026-b196-9a52bcec54e5",
+      "name": "get_vendor_contacts"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "AdauwiBQMXe49ibu",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/AdauwiBQMXe49ibu",
+          "cachedResultName": "ERP_VENDOR_get_contracts_pos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $('Call \\'ERP_PO_get_core_info\\'').item.json.po.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1328,
+        144
+      ],
+      "id": "1904835e-c888-4ef9-aff9-d651ca3d33e7",
+      "name": "get_vendor_contracts_po"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const { output, intermediateSteps = [] } = item.json;\n\n  let lines = [];\n  let receipts = [];\n  let invoice = null;\n  let primaryPayment = null;\n  let approvalRequests = [];\n  let approvalPayments = [];\n  let approvalsAmountPaid = null;\n  let vendorContact = null;\n  let vendorBank = null;\n  let contract = null;\n  let purchaseOrder = null;\n\n  for (const step of intermediateSteps) {\n    const toolName = step.action?.tool;\n    const obsRaw = step.observation;\n    if (!obsRaw) continue;\n\n    let parsed;\n    try {\n      parsed = JSON.parse(obsRaw);\n    } catch {\n      continue;\n    }\n\n    const arr = Array.isArray(parsed) ? parsed : [parsed];\n    const first = arr[0];\n\n    switch (toolName) {\n      case 'get_po_lines':\n        lines = arr.map(r => ({\n          poLineId: r.PO_LINE_ID,\n          poId: r.PO_ID,\n          lineNo: r.LINE_NO,\n          product: {\n            id: r.PRODUCT_ID,\n            code: r.PRODUCT_CODE,\n            name: r.PRODUCT_NAME,\n          },\n          uomCode: r.UOM_CODE,\n          orderedQty: r.ORDERED_QTY,\n          unitPrice: r.UNIT_PRICE,\n          lineAmount: r.LINE_AMOUNT,\n        }));\n        break;\n\n      case 'get_po_receipts':\n        receipts = arr.map(r => ({\n          receiptId: r.RECEIPT_ID,\n          poLineId: r.PO_LINE_ID,\n          facilityId: r.FACILITY_ID,\n          receiptDate: r.RECEIPT_DATE,\n          receivedQty: r.RECEIVED_QTY,\n          status: r.STATUS,\n          totalReceivedQty: r.TOTAL_RECEIVED_QTY,\n          createdBy: r.CREATED_BY,\n          createdAt: r.CREATED_AT,\n        }));\n        break;\n\n      case 'get_po_invoice_payment':\n        if (first) {\n          const inv = first.invoice || {};\n          const pay = first.payment || {};\n\n          const totalAmount = inv.TOTAL_AMOUNT ?? 0;\n          const amountPaid = pay.AMOUNT ?? 0;\n          const outstandingBalance =\n            typeof totalAmount === 'number' && typeof amountPaid === 'number'\n              ? totalAmount - amountPaid\n              : null;\n\n          invoice = {\n            invoiceId: inv.INVOICE_ID,\n            invoiceNumber: inv.INVOICE_NUMBER,\n            vendorId: inv.VENDOR_ID,\n            poId: inv.PO_ID,\n            invoiceDate: inv.INVOICE_DATE,\n            dueDate: inv.DUE_DATE,\n            currencyCode: inv.CURRENCY_CODE,\n            totalAmount,\n            status: inv.STATUS,\n            createdBy: inv.CREATED_BY,\n            createdAt: inv.CREATED_AT,\n          };\n\n          primaryPayment = {\n            paymentId: pay.PAYMENT_ID,\n            paymentNumber: pay.PAYMENT_NUMBER,\n            vendorId: pay.VENDOR_ID,\n            invoiceId: pay.INVOICE_ID,\n            invoiceNumber: pay.INVOICE_NUMBER,\n            paymentDate: pay.PAYMENT_DATE,\n            amount: pay.AMOUNT,\n            currencyCode: pay.CURRENCY_CODE,\n            paymentMethod: pay.PAYMENT_METHOD,\n            status: pay.STATUS,\n            createdBy: pay.CREATED_BY,\n            createdAt: pay.CREATED_AT,\n          };\n\n          // default if approvals node not hit\n          if (approvalsAmountPaid == null) approvalsAmountPaid = amountPaid;\n        }\n        break;\n\n      case 'get_po_approvals':\n        if (first) {\n          approvalRequests = first.approvalRequests || [];\n          approvalPayments = (first.payments || []).map(p => ({\n            paymentId: p.PAYMENT_ID,\n            paymentNumber: p.PAYMENT_NUMBER,\n            vendorId: p.VENDOR_ID,\n            invoiceId: p.INVOICE_ID,\n            paymentDate: p.PAYMENT_DATE,\n            amount: p.AMOUNT,\n            currencyCode: p.CURRENCY_CODE,\n            paymentMethod: p.PAYMENT_METHOD,\n            status: p.STATUS,\n            createdBy: p.CREATED_BY,\n            createdAt: p.CREATED_AT,\n          }));\n          approvalsAmountPaid = first.amountPaid ?? approvalsAmountPaid;\n        }\n        break;\n\n      case 'get_vendor_contacts':\n        if (first) {\n          const c = first.contact || {};\n          const p = first.payment || {};\n          vendorContact = {\n            contactId: c.CONTACT_ID,\n            name: c.CONTACT_NAME,\n            email: c.EMAIL,\n            phone: c.PHONE,\n            roleCode: c.ROLE_CODE,\n            createdAt: c.CREATED_AT,\n          };\n          vendorBank = {\n            paymentDetailId: p.PAYMENT_DETAIL_ID,\n            bankName: p.BANK_NAME,\n            bankAccountNo: p.BANK_ACCOUNT_NO,\n            bankSwiftCode: p.BANK_SWIFT_CODE,\n            paymentTerms: p.PAYMENT_TERMS,\n            currencyCode: p.CURRENCY_CODE,\n            isPrimary: p.IS_PRIMARY === 'Y',\n          };\n        }\n        break;\n\n      case 'get_vendor_contracts_po':\n        if (first) {\n          const c = first.contract || {};\n          const po = first.purchaseOrder || {};\n          contract = {\n            contractId: c.CONTRACT_ID,\n            contractNo: c.CONTRACT_NUMBER,\n            facilityId: c.FACILITY_ID,\n            facilityName: c.FACILITY_NAME,\n            startDate: c.START_DATE,\n            endDate: c.END_DATE,\n            totalValue: c.TOTAL_VALUE,\n            status: c.STATUS,\n            createdBy: c.CREATED_BY,\n            createdAt: c.CREATED_AT,\n          };\n          purchaseOrder = {\n            poId: po.PO_ID,\n            poNumber: po.PO_NUMBER,\n            facilityId: po.FACILITY_ID,\n            facilityName: po.FACILITY_NAME,\n            contractId: po.CONTRACT_ID,\n            contractNo: po.CONTRACT_NUMBER,\n            orderDate: po.ORDER_DATE,\n            requiredDate: po.REQUIRED_DATE,\n            status: po.STATUS,\n            currencyCode: po.CURRENCY_CODE,\n            totalAmount: po.TOTAL_AMOUNT,\n            createdBy: po.CREATED_BY,\n            createdAt: po.CREATED_AT,\n          };\n        }\n        break;\n\n      default:\n        break;\n    }\n  }\n\n  const totalAmount =\n    invoice?.totalAmount ??\n    purchaseOrder?.totalAmount ??\n    null;\n\n  const amountPaid =\n    approvalsAmountPaid ??\n    (approvalPayments.length\n      ? approvalPayments.reduce((sum, p) => sum + (p.amount || 0), 0)\n      : null);\n\n  const outstandingBalance =\n    totalAmount != null && amountPaid != null\n      ? totalAmount - amountPaid\n      : null;\n\n  const cleaned = {\n    summary: output,\n    lines,\n    receipts,\n    invoice,\n    primaryPayment,\n    approvalRequests,\n    approvalPayments,\n    amountPaid,\n    outstandingBalance,\n    vendorContact,\n    vendorBank,\n    contract,\n    purchaseOrder,\n  };\n\n  return { json: cleaned };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1536,
+        -80
+      ],
+      "id": "e2a64e7a-086c-4cd1-9aa2-0b91ccd3dcf1",
+      "name": "Cleaning PO AI Agent Output"
+    }
+  ],
+  "pinData": {
+    "Cleaning PO AI Agent Output": [
+      {
+        "json": {
+          "summary": "Here is the summary for PO-2025-0001:\n\n1) PO Overview:\n- PO Number: PO-2025-0001\n- Vendor: Singapore Telecommunications Limited (VEND-SINGTEL)\n- Facility: Oracle Singapore HQ – Galaxis\n- Order Date: 28-Feb-2025\n- Required Date: 30-Mar-2025\n- Status: APPROVED\n- Currency: SGD\n- Total Amount: 100,000 SGD\n\n2) Line Item Details:\n- Product: Oracle Cloud Infrastructure – Compute Capacity\n- Quantity Ordered: 1,000,000 HOURS\n- Unit Price: 0.1 SGD per HOUR\n- Line Amount: 100,000 SGD\n\n3) Receipts vs Ordered:\n- Receipt Date: 14-Mar-2025\n- Quantity Received: 500,000 HOURS\n- Receipt Status: PARTIALLY_RECEIVED\n- Total Received Quantity: 500,000 HOURS (50% of ordered quantity)\n\n4) Invoice & Payments:\n- Invoice Number: SINGTEL-INV-2025-0301\n- Invoice Date: 19-Mar-2025\n- Due Date: 19-Apr-2025\n- Invoice Status: PENDING_APPROVAL\n- Invoice Total: 80,000 SGD\n- Payment Made: 40,000 SGD (Partially Applied)\n- Payment Date: 9-Apr-2025\n- Outstanding Balance: 40,000 SGD\n\n5) Approvals:\n- No specific approval requests found for the PO currently.\n\n6) Vendor Details:\n- Account Manager: Adrian Koh\n- Email: adrian.koh@singtel.com\n- Phone: +65-9000-1001\n- Bank: DBS Bank Ltd\n- Account Number: 001-234567-0\n- SWIFT Code: DBSSSGSG\n- Payment Terms: NET 30\n- Payment Currency: SGD\n\n7) Contract Context:\n- Contract Number: C-2025-SINGTEL-OCI-NET\n- Term: 31-Dec-2024 to 30-Dec-2027\n- Total Contract Value: 480,000 SGD\n- Facility: Oracle Singapore HQ – Galaxis\n- Contract Status: ACTIVE\n\nLet me know if you want information on any specific aspect in more detail.",
+          "lines": [
+            {
+              "poLineId": 1,
+              "poId": 1,
+              "lineNo": 1,
+              "product": {
+                "id": 1,
+                "code": "ORA-OCI-COMPUTE",
+                "name": "Oracle Cloud Infrastructure – Compute Capacity"
+              },
+              "uomCode": "HOUR",
+              "orderedQty": 1000000,
+              "unitPrice": 0.1,
+              "lineAmount": 100000
+            }
+          ],
+          "receipts": [
+            {
+              "receiptId": 1,
+              "poLineId": 1,
+              "facilityId": 1,
+              "receiptDate": "2025-03-14T16:00:00.000Z",
+              "receivedQty": 500000,
+              "status": "PARTIALLY_RECEIVED",
+              "totalReceivedQty": 500000,
+              "createdBy": 2,
+              "createdAt": "2025-10-15T10:46:26.837Z"
+            }
+          ],
+          "invoice": {
+            "invoiceId": 1,
+            "invoiceNumber": "SINGTEL-INV-2025-0301",
+            "vendorId": 1,
+            "poId": 1,
+            "invoiceDate": "2025-03-19T16:00:00.000Z",
+            "dueDate": "2025-04-19T16:00:00.000Z",
+            "currencyCode": "SGD",
+            "totalAmount": 80000,
+            "status": "PENDING_APPROVAL",
+            "createdBy": 2,
+            "createdAt": "2025-10-25T10:46:26.861Z"
+          },
+          "primaryPayment": {
+            "paymentId": 1,
+            "paymentNumber": "PAY-2025-0001",
+            "vendorId": 1,
+            "invoiceId": 1,
+            "invoiceNumber": "SINGTEL-INV-2025-0301",
+            "paymentDate": "2025-04-09T16:00:00.000Z",
+            "amount": 40000,
+            "currencyCode": "SGD",
+            "paymentMethod": "BANK_TRANSFER",
+            "status": "PARTIALLY_APPLIED",
+            "createdBy": 3,
+            "createdAt": "2025-11-09T10:46:26.901Z"
+          },
+          "approvalRequests": [],
+          "approvalPayments": [
+            {
+              "paymentId": 1,
+              "paymentNumber": "PAY-2025-0001",
+              "vendorId": 1,
+              "invoiceId": 1,
+              "paymentDate": "2025-04-09T16:00:00.000Z",
+              "amount": 40000,
+              "currencyCode": "SGD",
+              "paymentMethod": "BANK_TRANSFER",
+              "status": "PARTIALLY_APPLIED",
+              "createdBy": 3,
+              "createdAt": "2025-11-09T10:46:26.901Z"
+            }
+          ],
+          "amountPaid": 40000,
+          "outstandingBalance": 40000,
+          "vendorContact": {
+            "contactId": 1,
+            "name": "Adrian Koh",
+            "email": "adrian.koh@singtel.com",
+            "phone": "+65-9000-1001",
+            "roleCode": "ACCOUNT_MANAGER",
+            "createdAt": "2025-11-19T10:46:26.579Z"
+          },
+          "vendorBank": {
+            "paymentDetailId": 1,
+            "bankName": "DBS Bank Ltd",
+            "bankAccountNo": "001-234567-0",
+            "bankSwiftCode": "DBSSSGSG",
+            "paymentTerms": "NET 30",
+            "currencyCode": "SGD",
+            "isPrimary": true
+          },
+          "contract": {
+            "contractId": 1,
+            "contractNo": "C-2025-SINGTEL-OCI-NET",
+            "facilityId": 1,
+            "facilityName": "Oracle Singapore HQ – Galaxis",
+            "startDate": "2024-12-31T16:00:00.000Z",
+            "endDate": "2027-12-30T16:00:00.000Z",
+            "totalValue": 480000,
+            "status": "ACTIVE",
+            "createdBy": 1,
+            "createdAt": "2025-08-21T10:46:26.688Z"
+          },
+          "purchaseOrder": {
+            "poId": 1,
+            "poNumber": "PO-2025-0001",
+            "facilityId": 1,
+            "facilityName": "Oracle Singapore HQ – Galaxis",
+            "contractId": 1,
+            "contractNo": "C-2025-SINGTEL-OCI-NET",
+            "orderDate": "2025-02-28T16:00:00.000Z",
+            "requiredDate": "2025-03-30T16:00:00.000Z",
+            "status": "APPROVED",
+            "currencyCode": "SGD",
+            "totalAmount": 100000,
+            "createdBy": 2,
+            "createdAt": "2025-10-05T10:46:26.801Z"
+          }
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - PO Router",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - PO Router": {
+      "main": [
+        [
+          {
+            "node": "Cleaning AI Agent PO Router Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - PO Router",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent - PO Router",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning AI Agent PO Router Output": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_PO_get_core_info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_core_info'": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_po_lines": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_po_receipts": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_po_invoice_payment": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_po_approvals": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_vendor_contacts": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_vendor_contracts_po": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO AI Agent Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "e4620035-5b16-4c14-aaed-06f6bb2920f1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "Sxm4CFJCPUY3JNeA",
+  "tags": []
+}

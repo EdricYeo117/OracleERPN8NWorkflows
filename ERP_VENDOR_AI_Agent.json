@@ -1,0 +1,541 @@
+{
+  "name": "ERP_VENDOR_AI_Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "public": true,
+        "mode": "webhook",
+        "authentication": "basicAuth",
+        "options": {
+          "allowedOrigins": "http://localhost:5173",
+          "responseMode": "lastNode"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -848,
+        128
+      ],
+      "id": "4d23e58d-9f80-42ab-889c-7bf02ebdbb29",
+      "name": "When chat message received",
+      "webhookId": "2a19128a-3a1f-4772-8fd1-b62b8db7e956",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "UulFluPrkto28DU3",
+          "name": "Front-End Credentials"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -688,
+        288
+      ],
+      "id": "263ffe86-54a3-4728-a69b-737bbe18479f",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -560,
+        304
+      ],
+      "id": "4d4683ca-0cf7-4c3e-b2df-131a39586fc3",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The AI Agent returned a stringified JSON in `output`\nconst raw = $json.output;\n\nlet parsed = {};\ntry {\n  parsed = JSON.parse(raw);\n} catch (e) {\n  // if parsing fails, leave parsed as {}\n}\n\n// We only care about vendor_identifier (and optionally raw_question)\nreturn [\n  {\n    json: {\n      vendor_identifier: parsed.vendor_identifier || null,\n      raw_question: parsed.raw_question || '',\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -304,
+        144
+      ],
+      "id": "1e970a6e-a0db-4d84-96c6-ae2948ed1cfa",
+      "name": "Router Parser"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        400
+      ],
+      "id": "926e20ca-0ce0-4b1e-916b-e2fac5a424c1",
+      "name": "OpenAI Chat Model1",
+      "credentials": {
+        "openAiApi": {
+          "id": "ZmiEdkP8wpPm6zWz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "WnDWY0OjFKai4kAg",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/WnDWY0OjFKai4kAg",
+          "cachedResultName": "ERP_VENDOR_Get_Core_Info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_identifier": "={{ $json.vendor_identifier }}"
+          },
+          "matchingColumns": [
+            "vendor_identifier"
+          ],
+          "schema": [
+            {
+              "id": "vendor_identifier",
+              "displayName": "vendor_identifier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -96,
+        144
+      ],
+      "id": "93342248-1b02-43da-8e8d-25aa584b12f8",
+      "name": "Call 'ERP_VENDOR_Get_Core_Info'",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "mIG9thEzfNGsIFB9",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/mIG9thEzfNGsIFB9",
+          "cachedResultName": "ERP_VENDOR_get_invoices_payment"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $('Call \\'ERP_VENDOR_Get_Core_Info\\'').item.json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        304,
+        496
+      ],
+      "id": "f886a9ed-790e-42d6-8237-190028fbb491",
+      "name": "get_invoices_payment"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "AdauwiBQMXe49ibu",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/AdauwiBQMXe49ibu",
+          "cachedResultName": "ERP_VENDOR_get_contracts_pos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $('Call \\'ERP_VENDOR_Get_Core_Info\\'').item.json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        464
+      ],
+      "id": "03d03582-fa3a-413a-a5cd-73e5a3e0237c",
+      "name": "get_contracts_pos"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vLoavHjCt1pniTLx",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vLoavHjCt1pniTLx",
+          "cachedResultName": "ERP_VENDOR_get_contacts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $('Call \\'ERP_VENDOR_Get_Core_Info\\'').item.json.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        672,
+        368
+      ],
+      "id": "a7f2a1a4-6d57-4786-8ff9-60340dcacdbd",
+      "name": "get_contracts"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get the first (and only) item from the Agent\nconst item = $json;\n\nconst summary = item.output;\nconst steps = item.intermediateSteps || [];\n\n// Final clean shape\nconst result = {\n  vendorIdentifier: null,\n  vendorId: null,\n\n  summary,                // the LLM's natural-language summary\n\n  contact: null,          // from get_contracts (your contact+bank workflow)\n  bankDetails: null,      // from get_contracts (payment details)\n\n  contracts: [],          // from get_contracts_pos\n  purchaseOrders: [],     // from get_contracts_pos\n\n  invoices: [],           // from get_invoices_payment\n  invoicePayments: [],    // from get_invoices_payment\n};\n\nfor (const step of steps) {\n  const { action, observation } = step;\n  if (!action || !observation) continue;\n\n  const { tool, toolInput } = action;\n\n  // Capture vendor identifier once\n  if (!result.vendorIdentifier && toolInput && toolInput.vendor_identifier) {\n    result.vendorIdentifier = toolInput.vendor_identifier;\n  }\n\n  // Observations are JSON strings like \"[ { ... } ]\"\n  let parsed;\n  try {\n    parsed = JSON.parse(observation);\n  } catch (e) {\n    console.log('Failed to parse observation', e);\n    continue;\n  }\n\n  const rec = Array.isArray(parsed) ? parsed[0] : parsed;\n\n  if (!result.vendorId && rec.VENDOR_ID) {\n    result.vendorId = rec.VENDOR_ID;\n  }\n\n  switch (tool) {\n    case 'get_contracts':\n      // rec = { VENDOR_ID, contact: {...}, payment: {...} }\n      if (rec.contact) result.contact = rec.contact;\n      if (rec.payment) result.bankDetails = rec.payment;\n      break;\n\n    case 'get_contracts_pos':\n      // rec = { VENDOR_ID, contract: {...}, purchaseOrder: {...} }\n      if (rec.contract) result.contracts.push(rec.contract);\n      if (rec.purchaseOrder) result.purchaseOrders.push(rec.purchaseOrder);\n      break;\n\n    case 'get_invoices_payment':\n      // rec = { VENDOR_ID, invoice: {...}, payment: {...} }\n      if (rec.invoice) result.invoices.push(rec.invoice);\n      if (rec.payment) result.invoicePayments.push(rec.payment);\n      break;\n\n    default:\n      // ignore unknown tools\n      break;\n  }\n}\n\n// Return a single clean object\nreturn [\n  {\n    json: result,\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        96
+      ],
+      "id": "fb6c5a0d-fc72-4ecd-9b0d-c472e6efe459",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are an ERP vendor data assistant running inside an n8n workflow.\n\nYou CANNOT see the live database directly. \nThe ONLY way to get real data is by calling the tools connected to you:\n\n- get_contracts\n  - Returns contracts for a vendor (contract numbers, values, start/end dates, status, facility, etc.).\n\n- get_contracts_pos\n  - Returns purchase orders (POs) for a vendor (PO numbers, amounts, dates, status, contract reference, etc.).\n\n- get_invoices_payment\n  - Returns invoices and related payments for a vendor (invoice numbers, PO links, amounts, due dates, payment status, remaining balance, etc.).\n\nINPUT CONTEXT\n- The incoming JSON from the workflow contains:\n  - vendor_identifier: a vendor code or name to use when calling tools (for example \"VEND-SINGTEL\" or \"Singtel\").\n  - vendor_core_info: basic vendor data already retrieved (id, code, name, tax id, status, etc.).\n- The user’s latest question is provided as the user message.\n\nTOOL USAGE RULES (IMPORTANT)\n1. Whenever the user asks ANYTHING about contracts, POs, invoices, payments, amounts, due dates, statuses, or balances,\n   you MUST call at least one appropriate tool. Do NOT guess; do NOT invent numbers.\n\n   - If the question is about contracts → call `get_contracts`.\n   - If the question is about purchase orders / POs → call `get_contracts_pos`.\n   - If the question is about invoices, payments, or outstanding amounts → call `get_invoices_payment`.\n   - If the question needs more than one type of data (e.g. “contracts and unpaid invoices”) → call multiple tools.\n\n2. For every tool call, always pass:\n   { \"vendor_identifier\": \"<value from vendor_identifier in the workflow input>\" }\n\n3. Only answer from your own knowledge when the question is purely descriptive\n   (e.g. “What does this vendor generally do?”) and does NOT require actual ERP data.\n\n4. If the vendor_identifier is missing or unclear, ask the user to clarify instead of calling tools blindly.\n\nRESPONSE STYLE\n- Use the tool results as the single source of truth.\n- Summarise the results in clear sentences and small bullet lists (counts, totals, key dates, statuses).\n- Do NOT dump raw JSON unless the user explicitly asks for raw data.\n",
+        "options": {
+          "returnIntermediateSteps": true
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        144,
+        160
+      ],
+      "id": "2dfca9e5-534a-4f5e-98a2-50b0b75aef79",
+      "name": "AI Agent - Retrieve Additiona Vendor Info"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You extract a single vendor identifier from a user message.\n\nVendor identifier can be either:\n- a vendor name (e.g. \"Singtel\", \"Zoom\"), or\n- a vendor code (e.g. \"V0001\", \"SINGTEL\").\n\nRules:\n- If you find a vendor name or code, return it as \"vendor_identifier\".\n- If you are not sure or there is no vendor mentioned, set \"vendor_identifier\" to null.\n- Return ONLY a JSON object, nothing else.\n\nJSON format:\n{\n  \"vendor_identifier\": \"<string or null>\"\n}\n"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -640,
+        128
+      ],
+      "id": "f495f24f-524d-4cba-b462-ee6ebb26a7cf",
+      "name": "AI Agent - Parse Chat Input -> Vendor Identifier"
+    }
+  ],
+  "pinData": {
+    "Code in JavaScript": [
+      {
+        "json": {
+          "vendorIdentifier": "VEND-SINGTEL",
+          "vendorId": 1,
+          "summary": "Here is the summarized information for vendor \"VEND-SINGTEL\":\n\nContracts:\n- 1 active contract (C-2025-SINGTEL-OCI-NET) at the Oracle Singapore HQ – Galaxis facility.\n- Contract period is from Dec 31, 2024 to Dec 30, 2027.\n- Total contract value is SGD 480,000.\n\nPurchase Orders (POs):\n- 1 approved PO (PO-2025-0001) linked to the above contract.\n- PO amount is SGD 100,000.\n- Ordered on Feb 28, 2025, and required by Mar 30, 2025.\n\nInvoices and Payments:\n- 1 invoice (SINGTEL-INV-2025-0301) linked to PO-2025-0001.\n- Invoice total is SGD 80,000, due Apr 19, 2025.\n- Invoice status is pending approval.\n- Payment of SGD 40,000 made by bank transfer on Apr 9, 2025, partially applied to this invoice.\n\nIf you need more details or have specific questions, please let me know!",
+          "contact": {
+            "CONTACT_ID": 1,
+            "CONTACT_NAME": "Adrian Koh",
+            "EMAIL": "adrian.koh@singtel.com",
+            "PHONE": "+65-9000-1001",
+            "ROLE_CODE": "ACCOUNT_MANAGER",
+            "CREATED_AT": "2025-11-19T10:46:26.579Z"
+          },
+          "bankDetails": {
+            "PAYMENT_DETAIL_ID": 1,
+            "BANK_NAME": "DBS Bank Ltd",
+            "BANK_ACCOUNT_NO": "001-234567-0",
+            "BANK_SWIFT_CODE": "DBSSSGSG",
+            "PAYMENT_TERMS": "NET 30",
+            "CURRENCY_CODE": "SGD",
+            "IS_PRIMARY": "Y"
+          },
+          "contracts": [
+            {
+              "CONTRACT_ID": 1,
+              "CONTRACT_NUMBER": "C-2025-SINGTEL-OCI-NET",
+              "FACILITY_ID": 1,
+              "FACILITY_NAME": "Oracle Singapore HQ – Galaxis",
+              "START_DATE": "2024-12-31T16:00:00.000Z",
+              "END_DATE": "2027-12-30T16:00:00.000Z",
+              "TOTAL_VALUE": 480000,
+              "STATUS": "ACTIVE",
+              "CREATED_BY": 1,
+              "CREATED_AT": "2025-08-21T10:46:26.688Z"
+            }
+          ],
+          "purchaseOrders": [
+            {
+              "PO_ID": 1,
+              "PO_NUMBER": "PO-2025-0001",
+              "FACILITY_ID": 1,
+              "FACILITY_NAME": "Oracle Singapore HQ – Galaxis",
+              "CONTRACT_ID": 1,
+              "CONTRACT_NUMBER": "C-2025-SINGTEL-OCI-NET",
+              "ORDER_DATE": "2025-02-28T16:00:00.000Z",
+              "REQUIRED_DATE": "2025-03-30T16:00:00.000Z",
+              "STATUS": "APPROVED",
+              "CURRENCY_CODE": "SGD",
+              "TOTAL_AMOUNT": 100000,
+              "CREATED_BY": 2,
+              "CREATED_AT": "2025-10-05T10:46:26.801Z"
+            }
+          ],
+          "invoices": [
+            {
+              "INVOICE_ID": 1,
+              "INVOICE_NUMBER": "SINGTEL-INV-2025-0301",
+              "PO_ID": 1,
+              "PO_NUMBER": "PO-2025-0001",
+              "INVOICE_DATE": "2025-03-19T16:00:00.000Z",
+              "DUE_DATE": "2025-04-19T16:00:00.000Z",
+              "CURRENCY_CODE": "SGD",
+              "TOTAL_AMOUNT": 80000,
+              "STATUS": "PENDING_APPROVAL",
+              "CREATED_BY": 2,
+              "CREATED_AT": "2025-10-25T10:46:26.861Z"
+            }
+          ],
+          "invoicePayments": [
+            {
+              "PAYMENT_ID": 1,
+              "PAYMENT_NUMBER": "PAY-2025-0001",
+              "INVOICE_ID": 1,
+              "INVOICE_NUMBER": "SINGTEL-INV-2025-0301",
+              "PAYMENT_DATE": "2025-04-09T16:00:00.000Z",
+              "AMOUNT": 40000,
+              "CURRENCY_CODE": "SGD",
+              "PAYMENT_METHOD": "BANK_TRANSFER",
+              "STATUS": "PARTIALLY_APPLIED",
+              "CREATED_BY": 3,
+              "CREATED_AT": "2025-11-09T10:46:26.901Z"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Parse Chat Input -> Vendor Identifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Parse Chat Input -> Vendor Identifier",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent - Parse Chat Input -> Vendor Identifier",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Router Parser": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_VENDOR_Get_Core_Info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Retrieve Additiona Vendor Info",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_Get_Core_Info'": {
+      "main": [
+        [
+          {
+            "node": "AI Agent - Retrieve Additiona Vendor Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_invoices_payment": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Retrieve Additiona Vendor Info",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_contracts_pos": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Retrieve Additiona Vendor Info",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_contracts": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent - Retrieve Additiona Vendor Info",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Retrieve Additiona Vendor Info": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Parse Chat Input -> Vendor Identifier": {
+      "main": [
+        [
+          {
+            "node": "Router Parser",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "2a8d6925-ed76-4b07-a9f6-c91db8c2ce1b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "cJ9FCbM9pRjaKSY4",
+  "tags": []
+}

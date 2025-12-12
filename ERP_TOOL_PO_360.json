@@ -1,0 +1,764 @@
+{
+  "name": "ERP_TOOL_PO_360",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{\n  \"po_number\": \"PO-2025-0001\"\n}\n"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -592,
+        -160
+      ],
+      "id": "29b7ddc4-5858-422b-b667-7bd6c49eed53",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -656,
+        112
+      ],
+      "id": "d36f363f-c2ab-4cba-9a32-cf155cc8fab9",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: {\n  \"po_number\": \"PO-2025-0001\"\n}\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        112
+      ],
+      "id": "39059ceb-9bf8-4ae5-aab6-4087178b1d3b",
+      "name": "Test Code"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e49d6cbf-b3ea-4a48-ba98-2456dc08ae9a",
+              "name": "po_number",
+              "value": "={{ $json.po_number }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -320,
+        -160
+      ],
+      "id": "0cd6b3b9-40cd-4fd2-920d-c5639f1b1a76",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "M4yKGSxUx2aC8m9G",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/M4yKGSxUx2aC8m9G",
+          "cachedResultName": "ERP_PO_get_core_info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_number": "={{ $json.po_number }}"
+          },
+          "matchingColumns": [
+            "po_number"
+          ],
+          "schema": [
+            {
+              "id": "po_number",
+              "displayName": "po_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -112,
+        -160
+      ],
+      "id": "9651a795-4d2f-4e4c-bf4c-3684b2d8db7b",
+      "name": "Call 'ERP_PO_get_core_info'"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "552c958b-857e-4d97-aeb3-d01dbb974ddb",
+              "name": "po",
+              "value": "={{ $json.po }}",
+              "type": "object"
+            },
+            {
+              "id": "6114a2f7-5a86-4f27-a0b4-292f2ea3e799",
+              "name": "po.PO_ID",
+              "value": "={{ $json.po.PO_ID }}",
+              "type": "number"
+            },
+            {
+              "id": "1a97f5f1-8bc5-4b3d-8c68-444ac437078b",
+              "name": "po.VENDOR_ID",
+              "value": "={{ $json.po.VENDOR_ID }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        96,
+        -160
+      ],
+      "id": "03c880ba-0ccd-4bce-8415-4987eade563a",
+      "name": "Setting PO Info"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "tIo7DdMTj7lluukU",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/tIo7DdMTj7lluukU",
+          "cachedResultName": "ERP_PO_get_lines"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_number": "={{ $json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_number"
+          ],
+          "schema": [
+            {
+              "id": "po_number",
+              "displayName": "po_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        320,
+        -304
+      ],
+      "id": "4308866e-6f3e-490e-a0e9-90c27773888b",
+      "name": "Call 'ERP_PO_get_lines'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "DPJNjUakPVJrdGs1",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/DPJNjUakPVJrdGs1",
+          "cachedResultName": "ERP_PO_get_receipts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        320,
+        -96
+      ],
+      "id": "09705a9f-ebbd-4e47-9b7a-359b01ec5d08",
+      "name": "Call 'ERP_PO_get_receipts'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "irTXiw1NFHIcvwef",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/irTXiw1NFHIcvwef",
+          "cachedResultName": "ERP_PO_get_invoices_payments"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        320,
+        128
+      ],
+      "id": "5bc63523-4b59-47f3-9af0-7413cf7cb976",
+      "name": "Call 'ERP_PO_get_invoices_payments'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "TQwykt2LipOo70xt",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/TQwykt2LipOo70xt",
+          "cachedResultName": "ERP_PO_get_approvals"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "po_id": "={{ $json.po.PO_ID }}"
+          },
+          "matchingColumns": [
+            "po_id"
+          ],
+          "schema": [
+            {
+              "id": "po_id",
+              "displayName": "po_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        352
+      ],
+      "id": "99be7608-86a3-493e-bf2f-f5ce5ec6e61d",
+      "name": "Call 'ERP_PO_get_approvals'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "vLoavHjCt1pniTLx",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vLoavHjCt1pniTLx",
+          "cachedResultName": "ERP_VENDOR_get_contacts"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.po.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        608
+      ],
+      "id": "5bfae37d-1718-4dca-ba42-4fdb143233c6",
+      "name": "Call 'ERP_VENDOR_get_contacts'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "AdauwiBQMXe49ibu",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/AdauwiBQMXe49ibu",
+          "cachedResultName": "ERP_VENDOR_get_contracts_pos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "vendor_id": "={{ $json.po.VENDOR_ID }}"
+          },
+          "matchingColumns": [
+            "vendor_id"
+          ],
+          "schema": [
+            {
+              "id": "vendor_id",
+              "displayName": "vendor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        336,
+        816
+      ],
+      "id": "ee58529e-fcbd-4d8b-a37b-6252f503589c",
+      "name": "Call 'ERP_VENDOR_get_contracts_pos'"
+    },
+    {
+      "parameters": {
+        "numberInputs": 6
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        976,
+        -96
+      ],
+      "id": "426d8dff-30cb-47b9-8899-d4d9813ec5c1",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect the cleaned pieces coming from the Merge node\nconst raw = $input.all().map(i => i.json);\n\n// Helper: find first object that has a given key\nfunction findWithKey(key) {\n  return raw.find(o => Object.prototype.hasOwnProperty.call(o, key));\n}\n\n// Pick out each piece\nconst lineObj       = findWithKey('lineNo');           // PO line\nconst receiptObj    = findWithKey('receiptId');        // Receipt\nconst invBundle     = findWithKey('invoice');          // { vendorId, invoice, payment, amountPaid, outstandingBalance }\nconst approvalsObj  = findWithKey('approvalRequests'); // { approvalRequests, payments, amountPaid }\nconst contactObj    = findWithKey('vendorContact');    // vendor contact + bank\nconst contractPoObj = findWithKey('contract');         // contract + purchaseOrder\n\n// Work out vendorId + amounts\nconst vendorId =\n  invBundle?.vendorId ??\n  contactObj?.vendorId ??\n  contractPoObj?.vendorId ??\n  null;\n\nconst amountPaid =\n  approvalsObj?.amountPaid ??\n  invBundle?.amountPaid ??\n  0;\n\nconst outstandingBalance = invBundle?.outstandingBalance ?? null;\n\n// Build final PO / Invoice 360 object\nconst merged = {\n  vendorId,\n\n  contract:      contractPoObj?.contract ?? null,\n  purchaseOrder: contractPoObj?.purchaseOrder ?? null,\n\n  line:    lineObj ?? null,\n  receipt: receiptObj ?? null,\n\n  invoice:        invBundle?.invoice ?? null,\n  primaryPayment: invBundle?.payment ?? null,\n\n  // All payments + summary from approvals node\n  payments: approvalsObj?.payments ?? [],\n  amountPaid,\n  outstandingBalance,\n\n  approvals: approvalsObj?.approvalRequests ?? [],\n\n  vendorContact: contactObj?.vendorContact ?? null,\n  vendorBank:    contactObj?.vendorBank ?? null,\n};\n\n// Return a single clean item\nreturn [\n  {\n    json: merged,\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        -32
+      ],
+      "id": "febffe75-aaa7-44e9-af59-a61ff49e3bb8",
+      "name": "Cleaning Output"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mode: Run Once for All Items\n\n// Get all incoming items (you probably only have 1 from the DB node)\nconst items = $input.all();\nconst row = items[0].json;   // first (and only) row\n\n// Build a cleaned object\nconst cleaned = {\n  poLineId:   row.PO_LINE_ID,\n  poId:       row.PO_ID,\n  lineNo:     row.LINE_NO,\n\n  product: {\n    id:   row.PRODUCT_ID,\n    code: row.PRODUCT_CODE,\n    name: row.PRODUCT_NAME,\n  },\n\n  uomCode:    row.UOM_CODE,\n  orderedQty: row.ORDERED_QTY,\n  unitPrice:  row.UNIT_PRICE,\n  lineAmount: row.LINE_AMOUNT,\n};\n\n// n8n expects an array of items shaped as { json: ... }\nreturn [\n  {\n    json: cleaned,\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -304
+      ],
+      "id": "818d7f45-695c-4ec9-a689-5723c3868102",
+      "name": "Cleaning PO_get_lines"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const src = item.json;\n  const inv = src.invoice || {};\n  const pay = src.payment || null;\n\n  const totalAmount = inv.TOTAL_AMOUNT ?? 0;\n  const amountPaid  = pay ? pay.AMOUNT ?? 0 : 0;\n  const outstanding = totalAmount - amountPaid;\n\n  const cleaned = {\n    vendorId: inv.VENDOR_ID ?? (pay ? pay.VENDOR_ID : null),\n\n    invoice: {\n      invoiceId:     inv.INVOICE_ID,\n      invoiceNumber: inv.INVOICE_NUMBER,\n      vendorId:      inv.VENDOR_ID,\n      poId:          inv.PO_ID,\n      invoiceDate:   inv.INVOICE_DATE,\n      dueDate:       inv.DUE_DATE,\n      currencyCode:  inv.CURRENCY_CODE,\n      totalAmount:   totalAmount,\n      status:        inv.STATUS,\n      createdBy:     inv.CREATED_BY,\n      createdAt:     inv.CREATED_AT,\n    },\n\n    payment: pay\n      ? {\n          paymentId:     pay.PAYMENT_ID,\n          paymentNumber: pay.PAYMENT_NUMBER,\n          vendorId:      pay.VENDOR_ID,\n          invoiceId:     pay.INVOICE_ID,\n          invoiceNumber: pay.INVOICE_NUMBER,\n          paymentDate:   pay.PAYMENT_DATE,\n          amount:        pay.AMOUNT,\n          currencyCode:  pay.CURRENCY_CODE,\n          paymentMethod: pay.PAYMENT_METHOD,\n          status:        pay.STATUS,\n          createdBy:     pay.CREATED_BY,\n          createdAt:     pay.CREATED_AT,\n        }\n      : null,\n\n    amountPaid,\n    outstandingBalance: outstanding,\n  };\n\n  return { json: cleaned };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        128
+      ],
+      "id": "97363edd-8e13-4976-ace0-9e4656e44c99",
+      "name": "Cleaning PO_get_invoices_payment"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get all incoming items (you likely have 1, but this handles many)\nconst items = $input.all();\n\nreturn items.map(item => {\n  const r = item.json;\n\n  return {\n    json: {\n      receiptId:        r.RECEIPT_ID,\n      poLineId:         r.PO_LINE_ID,\n      facilityId:       r.FACILITY_ID,\n      receiptDate:      r.RECEIPT_DATE,\n      receivedQty:      r.RECEIVED_QTY,\n      status:           r.STATUS,\n      totalReceivedQty: r.TOTAL_RECEIVED_QTY,\n      createdBy:        r.CREATED_BY,\n      createdAt:        r.CREATED_AT,\n    },\n  };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -96
+      ],
+      "id": "ce4f66a2-3ab0-497e-bf9c-1dd643bae8c9",
+      "name": "Cleaning PO_get_receipts"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const src = item.json;\n\n  const payments = (src.payments || []).map(p => ({\n    paymentId:     p.PAYMENT_ID,\n    paymentNumber: p.PAYMENT_NUMBER,\n    vendorId:      p.VENDOR_ID,\n    invoiceId:     p.INVOICE_ID,\n    paymentDate:   p.PAYMENT_DATE,\n    amount:        p.AMOUNT,\n    currencyCode:  p.CURRENCY_CODE,\n    paymentMethod: p.PAYMENT_METHOD,\n    status:        p.STATUS,\n    createdBy:     p.CREATED_BY,\n    createdAt:     p.CREATED_AT,\n  }));\n\n  const cleaned = {\n    approvalRequests: src.approvalRequests || [],   // keep as-is for now\n    payments,\n    amountPaid: src.amountPaid ?? 0,\n  };\n\n  return { json: cleaned };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        352
+      ],
+      "id": "fc7fd5fe-9a61-473f-9131-6e6b34c64954",
+      "name": "Cleaning PO_get_approvals"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const src = item.json;\n  const c = src.contact || {};\n  const p = src.payment || {};\n\n  const cleaned = {\n    vendorId: src.VENDOR_ID ?? null,\n\n    vendorContact: {\n      contactId:  c.CONTACT_ID,\n      name:       c.CONTACT_NAME,\n      email:      c.EMAIL,\n      phone:      c.PHONE,\n      roleCode:   c.ROLE_CODE,\n      createdAt:  c.CREATED_AT,\n    },\n\n    vendorBank: {\n      paymentDetailId: p.PAYMENT_DETAIL_ID,\n      bankName:        p.BANK_NAME,\n      bankAccountNo:   p.BANK_ACCOUNT_NO,\n      bankSwiftCode:   p.BANK_SWIFT_CODE,\n      paymentTerms:    p.PAYMENT_TERMS,\n      currencyCode:    p.CURRENCY_CODE,\n      isPrimary:       p.IS_PRIMARY === 'Y',\n    },\n  };\n\n  return { json: cleaned };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        608
+      ],
+      "id": "a3c8d59d-47c0-489a-b25c-60ae9b2b161c",
+      "name": "Cleaning VENDOR_get_contacts"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const src = item.json;\n  const c  = src.contract || {};\n  const po = src.purchaseOrder || {};\n\n  const cleaned = {\n    vendorId: src.VENDOR_ID ?? null,\n\n    contract: {\n      contractId:   c.CONTRACT_ID,\n      contractNo:   c.CONTRACT_NUMBER,\n      facilityId:   c.FACILITY_ID,\n      facilityName: c.FACILITY_NAME,\n      startDate:    c.START_DATE,\n      endDate:      c.END_DATE,\n      totalValue:   c.TOTAL_VALUE,\n      status:       c.STATUS,\n      createdBy:    c.CREATED_BY,\n      createdAt:    c.CREATED_AT,\n    },\n\n    purchaseOrder: {\n      poId:         po.PO_ID,\n      poNumber:     po.PO_NUMBER,\n      facilityId:   po.FACILITY_ID,\n      facilityName: po.FACILITY_NAME,\n      contractId:   po.CONTRACT_ID,\n      contractNo:   po.CONTRACT_NUMBER,\n      orderDate:    po.ORDER_DATE,\n      requiredDate: po.REQUIRED_DATE,\n      status:       po.STATUS,\n      currencyCode: po.CURRENCY_CODE,\n      totalAmount:  po.TOTAL_AMOUNT,\n      createdBy:    po.CREATED_BY,\n      createdAt:    po.CREATED_AT,\n    },\n  };\n\n  return { json: cleaned };\n});\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        816
+      ],
+      "id": "fb2da0a8-489c-4870-9802-db493b58bf46",
+      "name": "Cleaning VENDOR_get_contracts_po"
+    }
+  ],
+  "pinData": {
+    "Call 'ERP_PO_get_receipts'": [
+      {
+        "json": {
+          "error": false,
+          "RECEIPT_ID": 1,
+          "PO_LINE_ID": 1,
+          "FACILITY_ID": 1,
+          "RECEIPT_DATE": "2025-03-14T16:00:00.000Z",
+          "RECEIVED_QTY": 500000,
+          "STATUS": "PARTIALLY_RECEIVED",
+          "CREATED_BY": 2,
+          "CREATED_AT": "2025-10-15T10:46:26.837Z",
+          "TOTAL_RECEIVED_QTY": 500000
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Code": {
+      "main": [
+        []
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_PO_get_core_info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_core_info'": {
+      "main": [
+        [
+          {
+            "node": "Setting PO Info",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Setting PO Info": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_PO_get_lines'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call 'ERP_PO_get_receipts'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call 'ERP_PO_get_invoices_payments'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call 'ERP_PO_get_approvals'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call 'ERP_VENDOR_get_contacts'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call 'ERP_VENDOR_get_contracts_pos'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_lines'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO_get_lines",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_receipts'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO_get_receipts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_invoices_payments'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO_get_invoices_payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_PO_get_approvals'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning PO_get_approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_get_contacts'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning VENDOR_get_contacts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_VENDOR_get_contracts_pos'": {
+      "main": [
+        [
+          {
+            "node": "Cleaning VENDOR_get_contracts_po",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning PO_get_lines": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning PO_get_receipts": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Cleaning PO_get_invoices_payment": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Cleaning PO_get_approvals": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Cleaning VENDOR_get_contacts": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Cleaning VENDOR_get_contracts_po": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f7d57b43-f625-49b6-a42d-d7195d0bdd3a",
+  "meta": {
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "m3XYr30TEA4HIkqB",
+  "tags": []
+}

@@ -1,0 +1,349 @@
+{
+  "name": "ERP_INVOICE_get_approvals_payments",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{ \"invoice_id\": 1 }"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        -496
+      ],
+      "id": "191489d9-9313-47c1-8587-f21a650d2919",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        336,
+        -240
+      ],
+      "id": "f9713ac2-733b-429e-9a07-b9cb0f9a30a9",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  ar.request_id,\n  ar.module_code,\n  ar.entity_id,\n  ar.rule_id,\n  ar.requested_by,\n  u.username AS requested_by_username,\n  u.full_name AS requested_by_name,\n  ar.requested_at,\n  ar.status\nFROM erp_approval_requests ar\nLEFT JOIN erp_users u\n  ON ar.requested_by = u.user_id\nWHERE ar.module_code = 'INVOICE'\n  AND ar.entity_id = :invoice_id\nORDER BY ar.requested_at\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_id",
+              "value": "={{ $json.invoice_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -480
+      ],
+      "id": "22695b94-7482-4da1-8a3c-6ee233913ace",
+      "name": "Retrieve Approval Requests",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  aa.action_id,\n  aa.request_id,\n  aa.action_user_id,\n  u.username AS action_username,\n  u.full_name AS action_user_name,\n  aa.action_type,\n  aa.action_date,\n  aa.comments\nFROM erp_approval_actions aa\nLEFT JOIN erp_users u\n  ON aa.action_user_id = u.user_id\nWHERE aa.request_id IN (\n  SELECT request_id\n  FROM erp_approval_requests\n  WHERE module_code = 'INVOICE'\n    AND entity_id = :invoice_id\n)\nORDER BY aa.action_date\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_id",
+              "value": "={{ $json.invoice_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1136,
+        -320
+      ],
+      "id": "eacc347a-73cb-4f2e-b598-485ce40259ff",
+      "name": "Retrieve Approval Actions",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "query": "SELECT\n  p.payment_id,\n  p.payment_number,\n  p.vendor_id,\n  p.invoice_id,\n  p.payment_date,\n  p.amount,\n  p.currency_code,\n  p.payment_method,\n  p.status,\n  p.created_by,\n  p.created_at\nFROM erp_payments p\nWHERE p.invoice_id = :invoice_id\nORDER BY p.payment_date DESC\n",
+        "params": {
+          "values": [
+            {
+              "name": "invoice_id",
+              "value": "={{ $json.invoice_id }}",
+              "datatype": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-oracle-database-parameterization.Oracle Database with Parameterization",
+      "typeVersion": 1,
+      "position": [
+        1136,
+        -160
+      ],
+      "id": "8634cfeb-a019-4982-8dcf-f2ffcefafe8e",
+      "name": "Retrieve Payments",
+      "credentials": {
+        "oracleCredentials": {
+          "id": "oZPIkAcCuuh4dZH8",
+          "name": "Oracle Credentials account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1648,
+        -336
+      ],
+      "id": "7b3a1c4d-9417-4ead-8afa-e34859f52165",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Approval Actions')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Approval Actions not found' } }\n  ];\n}\n\n// Take first row as header\nconst approval_actions = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      approval_actions,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -320
+      ],
+      "id": "fa156759-00b6-4f70-82d2-4ba826406f3c",
+      "name": "Cleaning Approval Actions JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Approval Requests')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Approval Requests not found' } }\n  ];\n}\n\n// Take first row as header\nconst approval_requests = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n      approval_requests,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        -480
+      ],
+      "id": "61fccf5f-b552-40b5-ba56-bf2ae0f35a9c",
+      "name": "Cleaning Approval Requests JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items('Retrieve Payments')[0].json.rows || [];\n\nif (!rows.length) {\n  return [\n    { json: { error: true, message: 'Payments not found' } }\n  ];\n}\n\n// Take first row as header\nconst payments = rows[0];\n\nreturn [\n  {\n    json: {\n      error: false,\n     payments,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        -160
+      ],
+      "id": "ac924895-6982-4daa-8dfa-10f22e170e41",
+      "name": "Cleaning Payments JSON"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Get raw Oracle JSON\nconst reqResult = $items('Retrieve Approval Requests')[0].json;\nconst actResult = $items('Retrieve Approval Actions')[0].json;\nconst payResult = $items('Retrieve Payments')[0].json;\n\nconst requests = (reqResult.rows || []);\nconst actions  = (actResult.rows || []);\nconst payments = (payResult.rows || []);\n\n// Group actions by request_id\nconst actionsByRequest = {};\nfor (const a of actions) {\n  if (!actionsByRequest[a.REQUEST_ID]) {\n    actionsByRequest[a.REQUEST_ID] = [];\n  }\n  actionsByRequest[a.REQUEST_ID].push(a);\n}\n\nconst approvalRequests = requests.map(r => ({\n  ...r,\n  actions: actionsByRequest[r.REQUEST_ID] || [],\n}));\n\n// Payment metrics\nconst amountPaid = payments.reduce(\n  (sum, p) => sum + Number(p.AMOUNT || 0),\n  0,\n);\n\n// totalAmount will come from invoice header later; put placeholder here\nreturn [\n  {\n    json: {\n      approvalRequests,\n      payments,\n      amountPaid,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1872,
+        -304
+      ],
+      "id": "538da2e9-4812-4509-a0b1-9f88abf8a5b5",
+      "name": "Cleaning Merged Data"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f251c216-e2af-4488-9d04-35890a0e9caa",
+              "name": "invoice_id",
+              "value": "={{ $json.invoice_id }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        672,
+        -496
+      ],
+      "id": "dc47c9e6-9d7e-48e5-a6bb-a84d67a55d4e",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: { \"invoice_id\": 1 }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        -256
+      ],
+      "id": "9fc60567-03ea-4012-9119-235fe4ed9b71",
+      "name": "Test JSON"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Payments": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Payments JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Approval Actions": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Approval Actions JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve Approval Requests": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Approval Requests JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Approval Requests JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cleaning Approval Actions JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Cleaning Payments JSON": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Merged Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Retrieve Approval Actions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Approval Requests",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Retrieve Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d9b90adb-832c-49be-b188-c1854b9cb667",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "l3OvgnCT5MgTaejL",
+  "tags": []
+}

@@ -1,0 +1,433 @@
+{
+  "name": "ERP_TOOL_get_invoice_360",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "f1f2687b-3a74-41bb-a2eb-fbabb3f797cc",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -32,
+        0
+      ],
+      "id": "bdd90536-8412-4624-b2c7-2395dbe169ee",
+      "name": "Webhook",
+      "webhookId": "f1f2687b-3a74-41bb-a2eb-fbabb3f797cc"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        368
+      ],
+      "id": "2a33522c-a106-4f62-acd5-28fd09c636b6",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: { \"invoice_number\": \"SINGTEL-INV-2025-0301\" }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        352
+      ],
+      "id": "428462c9-6069-448f-a922-5bf6af630131",
+      "name": "Test JSON"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "Ky7TwyzApifyk92N",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/Ky7TwyzApifyk92N",
+          "cachedResultName": "ERP_INVOICE_get_core_info"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_number": "={{ $json.invoice_number }}"
+          },
+          "matchingColumns": [
+            "invoice_number"
+          ],
+          "schema": [
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        432,
+        192
+      ],
+      "id": "bad12808-316b-4fbd-b346-a09bf5d2f292",
+      "name": "Call 'ERP_INVOICE_get_core_info'"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a49680cd-222c-4e59-9df6-52dca2d5654b",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        192
+      ],
+      "id": "1fb5c29c-5cb6-479d-8a7d-d1a7215e14f0",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "return {\n  json: { error: true, message: 'Invoice not found' }\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        848,
+        288
+      ],
+      "id": "3f291ee1-407d-43ea-87a0-1b35db83f142",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1168,
+        176
+      ],
+      "id": "c1844932-1e4c-4b9e-b430-9f2efe40d431",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1600,
+        192
+      ],
+      "id": "230c43c3-a3ae-46cc-a9eb-5dd16048c421",
+      "name": "Merge1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Run Once for All Items\n// Input: all rows like the one you pasted\n\n// 1. Get all input rows\nconst rows = $input.all().map(i => i.json);\n\nif (rows.length === 0) {\n  return [{ json: { error: true, message: 'No rows found' } }];\n}\n\n// 2. Use first row for header-level info\nconst first = rows[0];\n\nconst rawInvoice = first.invoice || {};\nconst approvalRequests = first.approvalRequests || [];\nconst payments = first.payments || [];\nconst amountPaid = first.amountPaid ?? 0;\n\n// 3. Extract vendor fields into their own object\nconst {\n  VENDOR_ID,\n  VENDOR_CODE,\n  VENDOR_NAME,\n  ...invoiceWithoutVendor\n} = rawInvoice;\n\nconst vendor = {\n  VENDOR_ID,\n  VENDOR_CODE,\n  VENDOR_NAME,\n};\n\n// 4. Build the lines[] array from each row\nconst lines = rows.map(r => ({\n  INVOICE_LINE_ID: r.INVOICE_LINE_ID,\n  INVOICE_ID: r.INVOICE_ID,\n  LINE_NO: r.LINE_NO,\n  DESCRIPTION: r.DESCRIPTION,\n  QUANTITY: r.QUANTITY,\n  UNIT_PRICE: r.UNIT_PRICE,\n  LINE_AMOUNT: r.LINE_AMOUNT,\n  PO_LINE_ID: r.PO_LINE_ID,\n}));\n\n// 5. Return a single cleaned object\nreturn [\n  {\n    json: {\n      error: first.error ?? false,\n      vendor,\n      invoice: invoiceWithoutVendor,\n      approvalRequests,\n      payments,\n      amountPaid,\n      lines,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1792,
+        176
+      ],
+      "id": "ba638262-9286-45c4-86e2-25077f537fa6",
+      "name": "Cleaning Retrieved JSON"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "CEcV2ff3ycs7DXDk",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/CEcV2ff3ycs7DXDk",
+          "cachedResultName": "ERP_INVOICE_get_lines"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $json.invoice.INVOICE_ID }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1392,
+        32
+      ],
+      "id": "60cca041-a3c1-479f-82f9-87aefed7121a",
+      "name": "Call 'ERP_INVOICE_get_lines'"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "l3OvgnCT5MgTaejL",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/l3OvgnCT5MgTaejL",
+          "cachedResultName": "ERP_INVOICE_get_approvals_payments"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoice_id": "={{ $json.invoice.INVOICE_ID }}"
+          },
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": [
+            {
+              "id": "invoice_id",
+              "displayName": "invoice_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        880,
+        32
+      ],
+      "id": "eb1d3fb3-d5ce-4b8d-bcf1-a39c59b91796",
+      "name": "Call 'ERP_INVOICE_get_approvals_payments"
+    },
+    {
+      "parameters": {
+        "inputSource": "jsonExample",
+        "jsonExample": "{ \"invoice_number\": \"SINGTEL-INV-2025-0301\" }"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        16,
+        192
+      ],
+      "id": "a5ded165-4c7e-4787-bd9f-8d0611a4c5b6",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a7818967-4b37-4b6e-a528-f935553cfa94",
+              "name": "invoice_number",
+              "value": "={{ $json.invoice_number }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        208,
+        192
+      ],
+      "id": "bfe57a1d-2bc2-4416-8954-2675395983da",
+      "name": "Edit Fields"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test JSON": {
+      "main": [
+        []
+      ]
+    },
+    "Call 'ERP_INVOICE_get_core_info'": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_INVOICE_get_approvals_payments",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_INVOICE_get_lines'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge1": {
+      "main": [
+        [
+          {
+            "node": "Cleaning Retrieved JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_INVOICE_get_lines'": {
+      "main": [
+        [
+          {
+            "node": "Merge1",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Call 'ERP_INVOICE_get_approvals_payments": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Call 'ERP_INVOICE_get_core_info'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d7328921-f180-4d1f-9bde-8fe16a71685f",
+  "meta": {
+    "instanceId": "c4981180c05d7b7d79ae2b701f9f14c915790a0eb127dd6241685c8748f5db0a"
+  },
+  "id": "qhEf0NHclCA7q5Wa",
+  "tags": []
+}
